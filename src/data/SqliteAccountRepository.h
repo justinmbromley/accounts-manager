@@ -3,6 +3,8 @@
 #include "AccountRepository.h"
 #include <QSqlDatabase>
 
+#include <QSqlDatabase>
+
 namespace data {
 
 class SqliteAccountRepository : public core::AccountRepository {
