@@ -90,7 +90,10 @@ void SqliteAccountRepositoryTest::add_account_success_test() {
 
     QVERIFY(result.has_value());
 
+<<<<<<< HEAD
     // Account
+=======
+>>>>>>> 01689ee (Writing tests for the sqlite account repository but haven't finished yet because I need to work on a new function first)
     QSqlQuery account_query(db_);
 
     account_query.prepare(R"(
@@ -111,7 +114,10 @@ void SqliteAccountRepositoryTest::add_account_success_test() {
 
     QVERIFY(!account_query.next());
 
+<<<<<<< HEAD
     // Credentials
+=======
+>>>>>>> 01689ee (Writing tests for the sqlite account repository but haven't finished yet because I need to work on a new function first)
     QSqlQuery credential_query(db_);
 
     credential_query.prepare(R"(
@@ -153,6 +159,28 @@ void SqliteAccountRepositoryTest::add_account_duplicate_id_fails_test() {
     const auto result_2 = repository.add(account);
 
     QVERIFY(!result_2.has_value());
+<<<<<<< HEAD
+=======
+
+    QCOMPARE(result_2.error(), core::CreateAccountError::AlreadyExists);
+
+    QSqlQuery query(db_);
+
+    query.prepare(R"(
+        SELECT COUNT(*)
+        FROM accounts
+        WHERE id = :id
+    )");
+
+    query.bindValue(":id", account.id().toString());
+
+    QVERIFY(query.exec());
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toInt(), 1);
+
+    QVERIFY(!query.next());
+>>>>>>> 01689ee (Writing tests for the sqlite account repository but haven't finished yet because I need to work on a new function first)
 }
 
 void SqliteAccountRepositoryTest::find_account_by_id_success_test() {
