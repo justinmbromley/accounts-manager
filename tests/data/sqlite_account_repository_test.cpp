@@ -1,5 +1,4 @@
 #include "Account.h"
-#include "Credential.h"
 #include "CredentialType.h"
 #include "SqliteAccountRepository.h"
 #include <QSqlDatabase>
@@ -38,7 +37,7 @@ private:
 
 // Database boilerplate
 void SqliteAccountRepositoryTest::init() {
-    connection_name_ = QString::fromLatin1(QTest::currentTestFunction());
+    connection_name_ = QTest::currentTestFunction();
 
     db_ = QSqlDatabase::addDatabase("QSQLITE", connection_name_);
     db_.setDatabaseName(":memory:");
@@ -70,10 +69,12 @@ void SqliteAccountRepositoryTest::init() {
 }
 
 void SqliteAccountRepositoryTest::cleanup() {
-    db_.close();
-    db_ = QSqlDatabase();
+    const auto name = connection_name_;
 
-    QSqlDatabase::removeDatabase(connection_name_);
+    db_.close();
+    db_ = QSqlDatabase{};
+
+    QSqlDatabase::removeDatabase(name);
 }
 
 // Tests
@@ -90,10 +91,7 @@ void SqliteAccountRepositoryTest::add_account_success_test() {
 
     QVERIFY(result.has_value());
 
-<<<<<<< HEAD
     // Account
-=======
->>>>>>> 01689ee (Writing tests for the sqlite account repository but haven't finished yet because I need to work on a new function first)
     QSqlQuery account_query(db_);
 
     account_query.prepare(R"(
@@ -114,10 +112,7 @@ void SqliteAccountRepositoryTest::add_account_success_test() {
 
     QVERIFY(!account_query.next());
 
-<<<<<<< HEAD
     // Credentials
-=======
->>>>>>> 01689ee (Writing tests for the sqlite account repository but haven't finished yet because I need to work on a new function first)
     QSqlQuery credential_query(db_);
 
     credential_query.prepare(R"(
@@ -130,12 +125,13 @@ void SqliteAccountRepositoryTest::add_account_success_test() {
     credential_query.bindValue(":account_id", account.id().toString());
 
     QVERIFY(credential_query.exec());
-
     QVERIFY(credential_query.next());
+
     QCOMPARE(credential_query.value("type").toString(), QString::number(static_cast<int>(core::CredentialType::Email)));
     QCOMPARE(credential_query.value("details").toString(), QString("example@gmail.com"));
 
     QVERIFY(credential_query.next());
+
     QCOMPARE(credential_query.value("type").toString(),
              QString::number(static_cast<int>(core::CredentialType::Password)));
     QCOMPARE(credential_query.value("details").toString(), QString("password123"));
@@ -159,8 +155,6 @@ void SqliteAccountRepositoryTest::add_account_duplicate_id_fails_test() {
     const auto result_2 = repository.add(account);
 
     QVERIFY(!result_2.has_value());
-<<<<<<< HEAD
-=======
 
     QCOMPARE(result_2.error(), core::CreateAccountError::AlreadyExists);
 
@@ -180,7 +174,6 @@ void SqliteAccountRepositoryTest::add_account_duplicate_id_fails_test() {
     QCOMPARE(query.value(0).toInt(), 1);
 
     QVERIFY(!query.next());
->>>>>>> 01689ee (Writing tests for the sqlite account repository but haven't finished yet because I need to work on a new function first)
 }
 
 void SqliteAccountRepositoryTest::find_account_by_id_success_test() {
