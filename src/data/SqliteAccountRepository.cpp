@@ -1,4 +1,5 @@
 #include "SqliteAccountRepository.h"
+#include "ids/EntityIds.h"
 
 namespace data {
 
@@ -11,7 +12,7 @@ std::expected<void, core::CreateAccountError> SqliteAccountRepository::add(const
     return {};
 }
 
-std::optional<core::Account> SqliteAccountRepository::find_by_id(const QUuid& id) const {
+std::optional<core::Account> SqliteAccountRepository::find_by_id(const core::AccountId& id) const {
     Q_UNUSED(id);
 
     return std::nullopt;
@@ -31,7 +32,7 @@ std::expected<void, core::UpdateAccountError> SqliteAccountRepository::update(co
     return {};
 }
 
-std::expected<void, core::DeleteAccountError> SqliteAccountRepository::remove(const QUuid& id) {
+std::expected<void, core::DeleteAccountError> SqliteAccountRepository::remove(const core::AccountId& id) {
     Q_UNUSED(id);
 
     return {};
