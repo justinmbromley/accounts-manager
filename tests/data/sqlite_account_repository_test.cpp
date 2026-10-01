@@ -1,13 +1,21 @@
 #include "Account.h"
+#include "AccountErrors.h"
 #include "Credential.h"
 #include "CredentialType.h"
+#include "InMemoryAccountRepository.h"
 #include "SqliteAccountRepository.h"
 #include "ids/EntityIds.h"
+
 #include <QSqlDatabase>
+#include <QSqlError>
 #include <QSqlQuery>
+#include <QtSql/qsqlquery.h>
 #include <QtTest/QtTest>
 #include <qsqlquery.h>
+#include <qtest.h>
 #include <qtestcase.h>
+#include <quuid.h>
+#include <stdexcept>
 
 class SqliteAccountRepositoryTest : public QObject {
     Q_OBJECT
@@ -36,6 +44,9 @@ private slots:
 
 private:
     void insert_account(const core::Account& account);
+    core::Account retrieve_account(const core::AccountId& id);
+    std::vector<core::Credential> retrieve_credentials(const core::AccountId& account_id);
+    bool does_account_exist(const core::AccountId& id);
 
     QString connection_name_;
     QSqlDatabase db_;
@@ -110,103 +121,144 @@ void SqliteAccountRepositoryTest::insert_account(const core::Account& account) {
     QVERIFY(query.exec());
 }
 
+core::Account SqliteAccountRepositoryTest::retrieve_account(const core::AccountId& id) {
+    QSqlQuery query(db_);
+
+    query.prepare(R"(
+        SELECT id, name, created_at, updated_at
+        FROM accounts
+        WHERE id = :id)");
+
+    query.bindValue(":id", id.value.toString());
+
+    if (!query.exec()) {
+        throw std::runtime_error("Failed to retrieve account: " + query.lastError().text().toStdString());
+    }
+
+    if (!query.next()) {
+        throw std::runtime_error("Expected account to exist");
+    }
+    const auto account = core::Account::restore(
+        core::AccountId{QUuid::fromString(query.value("id").toString())}, query.value("name").toString(), {},
+        QDateTime::fromString(query.value("created_at").toString(), Qt::ISODate),
+        QDateTime::fromString(query.value("updated_at").toString(), Qt::ISODate));
+
+    if (query.next()) {
+        throw std::runtime_error("Multiple accounts found for same ID");
+    }
+
+    return account;
+}
+
+std::vector<core::Credential> SqliteAccountRepositoryTest::retrieve_credentials(const core::AccountId& account_id) {
+    QSqlQuery query(db_);
+
+    query.prepare(R"(
+        SELECT id, type, value
+        FROM credentials
+        WHERE account_id = :account_id
+        ORDER BY id
+    )");
+
+    query.bindValue(":account_id", account_id.value.toString());
+
+    if (!query.exec()) {
+        throw std::runtime_error("Failed to retrieve account: " + query.lastError().text().toStdString());
+    }
+
+    std::vector<core::Credential> credentials;
+
+    while (query.next()) {
+        core::Credential credential;
+
+        credential.id = core::CredentialId{QUuid::fromString(query.value("id").toString())};
+
+        credential.type = core::credential_type_from_string(query.value("type").toString());
+
+        credential.value = query.value("value").toString();
+
+        credentials.push_back(std::move(credential));
+    }
+
+    return credentials;
+}
+
+bool SqliteAccountRepositoryTest::does_account_exist(const core::AccountId& id) {
+    QSqlQuery query(db_);
+
+    query.prepare(R"(
+        SELECT 1
+        FROM accounts
+        WHERE id = :id
+    )");
+
+    query.bindValue(":id", id.value.toString());
+
+    if (!query.exec()) {
+        throw std::runtime_error("Failed to retrieve account: " + query.lastError().text().toStdString());
+    }
+
+    return query.next();
+}
+
 // Tests
 void SqliteAccountRepositoryTest::add_account_success_test() {
     data::SqliteAccountRepository repository{db_};
-
-    const QString name = "Gmail";
 
     const std::vector<core::Credential> credentials{
         core::Credential{core::CredentialType::Email, "jfitzgerald1998@gmail.com"},
         core::Credential{core::CredentialType::Password, "theSWAGLord()!!"},
     };
 
-    // Creating account
-    const core::Account account{name, credentials};
+    const core::Account gmail{"Gmail", credentials};
 
-    const auto result = repository.add(account);
+    // Method under test
+    const auto result = repository.add(gmail);
 
     QVERIFY(result.has_value());
 
-    // Account query
-    QSqlQuery account_query(db_);
+    // Check account was persisted
+    const auto persisted_account = retrieve_account(gmail.id());
 
-    account_query.prepare(R"(
-        SELECT id, name, created_at, updated_at
-        FROM accounts
-        WHERE id = :id
-    )");
+    QCOMPARE(persisted_account.id(), gmail.id());
+    QCOMPARE(persisted_account.name(), gmail.name());
+    QCOMPARE(persisted_account.created_at(), gmail.created_at());
+    QCOMPARE(persisted_account.updated_at(), gmail.updated_at());
 
-    account_query.bindValue(":id", account.id().value.toString());
+    // Check credentials were persisted
+    const auto persisted_credentials = retrieve_credentials(gmail.id());
 
-    QVERIFY(account_query.exec());
-    QVERIFY(account_query.next());
+    QCOMPARE(persisted_credentials.size(), credentials.size());
 
-    QCOMPARE(QUuid::fromString(account_query.value("id").toString()), account.id());
-    QCOMPARE(account_query.value("name").toString(), account.name());
-    QVERIFY(account_query.value("created_at").isValid());
-    QVERIFY(account_query.value("updated_at").isValid());
+    QCOMPARE(persisted_credentials[0].type, credentials[0].type);
+    QCOMPARE(persisted_credentials[0].value, credentials[0].value);
 
-    QVERIFY(!account_query.next());
-
-    // Credentials
-    QSqlQuery credential_query(db_);
-
-    credential_query.prepare(R"(
-        SELECT type, details
-        FROM credentials
-        WHERE account_id = :account_id
-        ORDER BY id
-    )");
-
-    credential_query.bindValue(":account_id", account.id().value.toString());
-
-    QVERIFY(credential_query.exec());
-    QVERIFY(credential_query.next());
-
-    QCOMPARE(credential_query.value("type").toString(), QString::number(static_cast<int>(core::CredentialType::Email)));
-    QCOMPARE(credential_query.value("details").toString(), QString("example@gmail.com"));
-
-    QVERIFY(credential_query.next());
-
-    QCOMPARE(credential_query.value("type").toString(),
-             QString::number(static_cast<int>(core::CredentialType::Password)));
-    QCOMPARE(credential_query.value("details").toString(), QString("password123"));
-
-    QVERIFY(!credential_query.next());
+    QCOMPARE(persisted_credentials[1].type, credentials[1].type);
+    QCOMPARE(persisted_credentials[1].value, credentials[1].value);
 }
 
 void SqliteAccountRepositoryTest::add_account_duplicate_id_fails_test() {
     data::SqliteAccountRepository repository{db_};
 
-    const core::Account account{"Gmail"};
+    const core::Account gmail{"Gmail"};
 
-    const auto result = repository.add(account);
+    const auto result = repository.add(gmail);
 
     QVERIFY(result.has_value());
 
-    const auto result_2 = repository.add(account);
+    // Attempt duplicate insert
+    const auto result_duplicate = repository.add(gmail);
 
-    QVERIFY(!result_2.has_value());
-    QCOMPARE(result_2.error(), core::CreateAccountError::AlreadyExists);
+    QVERIFY(!result_duplicate.has_value());
+    QCOMPARE(result_duplicate.error(), core::CreateAccountError::AlreadyExists);
 
-    // Check if one instance of the account is in the database
-    QSqlQuery query(db_);
+    // Original account should still exist unchanged
+    const auto persisted_account = retrieve_account(gmail.id());
 
-    query.prepare(R"(
-        SELECT COUNT(*)
-        FROM accounts
-        WHERE id = :id
-    )");
-
-    query.bindValue(":id", account.id().value.toString());
-
-    QVERIFY(query.exec());
-    QVERIFY(query.next());
-
-    QCOMPARE(query.value(0).toInt(), 1);
-
-    QVERIFY(!query.next());
+    QCOMPARE(persisted_account.id(), gmail.id());
+    QCOMPARE(persisted_account.name(), gmail.name());
+    QCOMPARE(persisted_account.created_at(), gmail.created_at());
+    QCOMPARE(persisted_account.updated_at(), gmail.updated_at());
 }
 
 void SqliteAccountRepositoryTest::find_account_by_id_success_test() {
@@ -214,8 +266,6 @@ void SqliteAccountRepositoryTest::find_account_by_id_success_test() {
 
     const core::Account gmail{"Gmail", {}};
     const core::Account github{"Github", {}};
-
-    const auto found_account = repository.find_by_id(github.id());
 
     // Insert the accounts into the database
     insert_account(gmail);
@@ -234,7 +284,7 @@ void SqliteAccountRepositoryTest::find_account_by_id_success_test() {
 void SqliteAccountRepositoryTest::find_account_by_id_not_found_test() {
     data::SqliteAccountRepository repository{db_};
 
-    const auto result = repository.find_by_id(core::AccountId::AccountId());
+    const auto result = repository.find_by_id(core::AccountId{});
 
     QVERIFY(!result.has_value());
 }
@@ -261,6 +311,17 @@ void SqliteAccountRepositoryTest::find_accounts_by_name_success_test() {
 
     QCOMPARE(results[1].id, gitlab.id());
     QCOMPARE(results[1].name, gitlab.name());
+}
+
+void SqliteAccountRepositoryTest::find_accounts_by_name_no_matches_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    QVERIFY(repository.add(core::Account{"Gmail"}).has_value());
+    QVERIFY(repository.add(core::Account{"Github"}).has_value());
+
+    const auto results = repository.find_accounts_by_name("Outlook");
+
+    QVERIFY(results.empty());
 }
 
 void SqliteAccountRepositoryTest::list_accounts_success_test() {
@@ -304,6 +365,9 @@ void SqliteAccountRepositoryTest::update_account_success_test() {
 
     core::Account gmail{"Gmail"};
 
+    insert_account(gmail);
+    QVERIFY(does_account_exist(gmail.id()));
+
     const core::Credential email{core::CredentialType::Email, "fitzgerald1998@gmail.com"};
     const core::Credential password{core::CredentialType::Password, "theSWAGLord()!!"};
 
@@ -311,11 +375,61 @@ void SqliteAccountRepositoryTest::update_account_success_test() {
     gmail.add_credential(email);
     gmail.add_credential(password);
 
+    // Method under test
     const auto result = repository.update(gmail);
 
     QVERIFY(result.has_value());
 
-    const auto found_account = repository.find_by_id(gmail.id());
+    const auto persisted_account = retrieve_account(gmail.id());
+    const auto persisted_credentials = retrieve_credentials(gmail.id());
+
+    QCOMPARE(persisted_account.name(), gmail.name());
+    QCOMPARE(persisted_credentials.size(), std::size_t{2});
+    QCOMPARE(persisted_credentials[0], email);
+    QCOMPARE(persisted_credentials[1], password);
+}
+
+void SqliteAccountRepositoryTest::update_account_not_found_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account account{"Gmail"};
+
+    QVERIFY(!does_account_exist(account.id()));
+
+    const auto result = repository.update(account);
+
+    QVERIFY(!result.has_value());
+    QCOMPARE(result.error(), core::UpdateAccountError::NotFound);
+
+    QVERIFY(!does_account_exist(account.id()));
+}
+
+void SqliteAccountRepositoryTest::remove_account_success_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account gmail{"Gmail"};
+
+    QVERIFY(repository.add(gmail).has_value());
+    QVERIFY(does_account_exist(gmail.id()));
+
+    // Method under test
+    const auto result = repository.remove(gmail.id());
+
+    QVERIFY(result.has_value());
+    QVERIFY(!does_account_exist(gmail.id()));
+}
+
+void SqliteAccountRepositoryTest::remove_account_not_found_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::AccountId id{};
+
+    QVERIFY(!does_account_exist(id));
+
+    const auto result = repository.remove(id);
+
+    QVERIFY(!result.has_value());
+    QCOMPARE(result.error(), core::DeleteAccountError::NotFound);
 }
 
 QTEST_MAIN(SqliteAccountRepositoryTest)

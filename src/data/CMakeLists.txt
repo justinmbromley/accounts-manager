@@ -1,5 +1,3 @@
-find_package(Qt6 REQUIRED COMPONENTS Core Sql)
-
 add_library(accounts_data
     InMemoryAccountRepository.cpp
     InMemoryAccountRepository.h
