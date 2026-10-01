@@ -89,7 +89,7 @@ void InMemoryAccountRepositoryTest::find_account_by_id_success_test() {
 void InMemoryAccountRepositoryTest::find_account_by_id_not_found_test() {
     data::InMemoryAccountRepository repository{};
 
-    const auto found_account = repository.find_by_id(AccountId{});
+    const auto found_account = repository.find_by_id(core::AccountId{});
 
     QVERIFY(!found_account.has_value());
 }
