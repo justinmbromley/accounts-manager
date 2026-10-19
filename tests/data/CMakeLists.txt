@@ -27,3 +27,18 @@ add_test(
     NAME test_sqlite_account_repository
     COMMAND test_sqlite_account_repository
 )
+
+qt_add_executable(test_database
+    database_test.cpp
+)
+
+target_link_libraries(test_database
+    PRIVATE
+        Qt6::Test
+        accounts_data
+)
+
+add_test(
+    NAME test_database
+    COMMAND test_database
+)

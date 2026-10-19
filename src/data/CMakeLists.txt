@@ -1,4 +1,6 @@
 add_library(accounts_data
+    Database.cpp
+    Database.h
     InMemoryAccountRepository.cpp
     InMemoryAccountRepository.h
     SqliteAccountRepository.cpp
