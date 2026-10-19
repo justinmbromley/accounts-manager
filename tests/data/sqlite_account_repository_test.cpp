@@ -2,7 +2,6 @@
 #include "AccountErrors.h"
 #include "Credential.h"
 #include "CredentialType.h"
-#include "InMemoryAccountRepository.h"
 #include "SqliteAccountRepository.h"
 #include "ids/EntityIds.h"
 
@@ -59,20 +58,26 @@ void SqliteAccountRepositoryTest::init() {
     db_ = QSqlDatabase::addDatabase("QSQLITE", connection_name_);
     db_.setDatabaseName(":memory:");
 
-    QVERIFY(db_.open());
+    QVERIFY2(db_.open(), qPrintable(db_.lastError().text()));
 
     QSqlQuery query(db_);
 
-    QVERIFY(query.exec(R"(
+    // Enable foreign key constraints
+    QVERIFY2(query.exec("PRAGMA foreign_keys = ON"), qPrintable(query.lastError().text()));
+
+    // Create accounts table
+    QVERIFY2(query.exec(R"(
         CREATE TABLE accounts (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )
-    )"));
+    )"),
+             qPrintable(query.lastError().text()));
 
-    QVERIFY(query.exec(R"(
+    // Create credentials table
+    QVERIFY2(query.exec(R"(
         CREATE TABLE credentials (
             id TEXT PRIMARY KEY,
             account_id TEXT NOT NULL,
@@ -82,7 +87,9 @@ void SqliteAccountRepositoryTest::init() {
         FOREIGN KEY (account_id)
             REFERENCES accounts(id)
             ON DELETE CASCADE
-    )"));
+        )
+    )"),
+             qPrintable(query.lastError().text()));
 }
 
 void SqliteAccountRepositoryTest::cleanup() {
@@ -118,7 +125,15 @@ void SqliteAccountRepositoryTest::insert_account(const core::Account& account) {
     query.bindValue(":created_at", account.created_at().toString(Qt::ISODate));
     query.bindValue(":updated_at", account.updated_at().toString(Qt::ISODate));
 
-    QVERIFY(query.exec());
+    query.prepare(R"(
+        INSERT INTO credentials (
+            id,
+            name,
+            created_at,
+
+                  )")
+
+        QVERIFY(query.exec());
 }
 
 core::Account SqliteAccountRepositoryTest::retrieve_account(const core::AccountId& id) {
