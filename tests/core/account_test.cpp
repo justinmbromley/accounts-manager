@@ -27,6 +27,8 @@ private slots:
     void remove_missing_credential_test();
     void find_credential_test();
     void find_missing_credential_test();
+
+    void equality_test();
 };
 
 void AccountTest::create_account_with_credentials_test() {
@@ -208,6 +210,23 @@ void AccountTest::find_missing_credential_test() {
     const std::optional<core::Credential> found = account.find_credential(core::CredentialId{});
 
     QVERIFY(!found.has_value());
+}
+
+void AccountTest::equality_test() {
+    const core::Account account{"Gmail"};
+    core::Account copy = account;
+
+    // Accounts with identical state are equal.
+    QVERIFY(account == copy);
+
+    // Accounts with different identities are not equal.
+    QVERIFY(account != core::Account{"Gmail"});
+
+    // Accounts with the same identity but different state are not equal.
+    copy.update_name("Personal Gmail");
+
+    QCOMPARE(account.id(), copy.id());
+    QVERIFY(account != copy);
 }
 
 QTEST_MAIN(AccountTest)
