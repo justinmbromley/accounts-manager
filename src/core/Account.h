@@ -36,6 +36,9 @@ public:
     const QDateTime& created_at() const noexcept;
     const QDateTime& updated_at() const noexcept;
 
+    // Operators
+    bool operator==(const Account& other) const = default;
+
 private:
     Account(AccountId id, QString name, std::vector<Credential> credentials, QDateTime created_at,
             QDateTime updated_at);

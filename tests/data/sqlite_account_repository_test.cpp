@@ -2,6 +2,7 @@
 #include "AccountErrors.h"
 #include "Credential.h"
 #include "CredentialType.h"
+#include "Database.h"
 #include "SqliteAccountRepository.h"
 #include "ids/EntityIds.h"
 
@@ -53,47 +54,13 @@ private:
 
 // Database boilerplate
 void SqliteAccountRepositoryTest::init() {
-    connection_name_ = QTest::currentTestFunction();
+    db_ = data::open_database(":memory:");
 
-    db_ = QSqlDatabase::addDatabase("QSQLITE", connection_name_);
-    db_.setDatabaseName(":memory:");
-
-    QVERIFY2(db_.open(), qPrintable(db_.lastError().text()));
-
-    QSqlQuery query(db_);
-
-    // Enable foreign key constraints
-    QVERIFY2(query.exec("PRAGMA foreign_keys = ON"), qPrintable(query.lastError().text()));
-
-    // Create accounts table
-    QVERIFY2(query.exec(R"(
-        CREATE TABLE accounts (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        )
-    )"),
-             qPrintable(query.lastError().text()));
-
-    // Create credentials table
-    QVERIFY2(query.exec(R"(
-        CREATE TABLE credentials (
-            id TEXT PRIMARY KEY,
-            account_id TEXT NOT NULL,
-            type INTEGER NOT NULL,
-            value TEXT NOT NULL,
-
-        FOREIGN KEY (account_id)
-            REFERENCES accounts(id)
-            ON DELETE CASCADE
-        )
-    )"),
-             qPrintable(query.lastError().text()));
+    QVERIFY(data::initialise_schema(db_));
 }
 
 void SqliteAccountRepositoryTest::cleanup() {
-    const auto name = connection_name_;
+    const auto name = db_.connectionName();
 
     db_.close();
     db_ = QSqlDatabase{};
@@ -131,9 +98,9 @@ void SqliteAccountRepositoryTest::insert_account(const core::Account& account) {
             name,
             created_at,
 
-                  )")
+                  )");
 
-        QVERIFY(query.exec());
+    QVERIFY(query.exec());
 }
 
 core::Account SqliteAccountRepositoryTest::retrieve_account(const core::AccountId& id) {
@@ -270,10 +237,14 @@ void SqliteAccountRepositoryTest::add_account_duplicate_id_fails_test() {
     // Original account should still exist unchanged
     const auto persisted_account = retrieve_account(gmail.id());
 
-    QCOMPARE(persisted_account.id(), gmail.id());
-    QCOMPARE(persisted_account.name(), gmail.name());
-    QCOMPARE(persisted_account.created_at(), gmail.created_at());
-    QCOMPARE(persisted_account.updated_at(), gmail.updated_at());
+    for (const auto& expected : gmail.credentials()) {
+        const auto it = std::ranges::find(persisted_credentials, expected.id, &core::Credential::id);
+
+        QVERIFY(it != persisted_credentials.end());
+
+        QCOMPARE(it->type, expected.type);
+        QCOMPARE(it->value, expected.value);
+    }
 }
 
 void SqliteAccountRepositoryTest::find_account_by_id_success_test() {
