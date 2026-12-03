@@ -412,25 +412,36 @@ void SqliteAccountRepositoryTest::update_account_success_test() {
     insert_account(gmail);
     QVERIFY(does_account_exist(gmail.id()));
 
-    const core::Credential email{core::CredentialType::Email, "fitzgerald1998@gmail.com"};
-    const core::Credential password{core::CredentialType::Password, "theSWAGLord()!!"};
+    const core::Credential email{core::CredentialType::Email, "user@example.com"};
 
+    const core::Credential password{core::CredentialType::Password, "examplePassword"};
+
+    const core::Credential secret_qa{core::CredentialType::SecretQA,
+                                     core::SecretQA{"What is your favourite colour?", "Blue"}};
+
+    // Modify the account.
     gmail.update_name("Personal Gmail");
     gmail.add_credential(email);
     gmail.add_credential(password);
+    gmail.add_credential(secret_qa);
 
-    // Method under test
+    // Method under test.
     const auto result = repository.update(gmail);
 
     QVERIFY(result.has_value());
 
+    // Verify that the account changes were persisted.
     const auto persisted_account = retrieve_account(gmail.id());
+
+    QCOMPARE(persisted_account.id(), gmail.id());
+    QCOMPARE(persisted_account.name(), gmail.name());
+    QCOMPARE(persisted_account.created_at(), gmail.created_at());
+    QCOMPARE(persisted_account.updated_at(), gmail.updated_at());
+
+    // Verify that all credentials were persisted.
     const auto persisted_credentials = retrieve_credentials(gmail.id());
 
-    QCOMPARE(persisted_account.name(), gmail.name());
-    QCOMPARE(persisted_credentials.size(), std::size_t{2});
-    QCOMPARE(persisted_credentials[0], email);
-    QCOMPARE(persisted_credentials[1], password);
+    QVERIFY(std::ranges::is_permutation(persisted_credentials, gmail.credentials()));
 }
 
 void SqliteAccountRepositoryTest::update_account_not_found_test() {
