@@ -6,11 +6,14 @@
 #include "SqliteAccountRepository.h"
 #include "ids/EntityIds.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QtSql/qsqlquery.h>
 #include <QtTest/QtTest>
+#include <algorithm>
 #include <qsqlquery.h>
 #include <qtest.h>
 #include <qtestcase.h>
@@ -72,7 +75,7 @@ void SqliteAccountRepositoryTest::cleanup() {
 void SqliteAccountRepositoryTest::insert_account(const core::Account& account) {
     QSqlQuery query(db_);
 
-    query.prepare(R"(
+    QVERIFY2(query.prepare(R"(
         INSERT INTO accounts (
             id,
             name,
@@ -85,22 +88,15 @@ void SqliteAccountRepositoryTest::insert_account(const core::Account& account) {
             :created_at,
             :updated_at
         )
-    )");
+    )"),
+             qPrintable(query.lastError().text()));
 
     query.bindValue(":id", account.id().value.toString());
     query.bindValue(":name", account.name());
-    query.bindValue(":created_at", account.created_at().toString(Qt::ISODate));
-    query.bindValue(":updated_at", account.updated_at().toString(Qt::ISODate));
+    query.bindValue(":created_at", account.created_at().toString(Qt::ISODateWithMs));
+    query.bindValue(":updated_at", account.updated_at().toString(Qt::ISODateWithMs));
 
-    query.prepare(R"(
-        INSERT INTO credentials (
-            id,
-            name,
-            created_at,
-
-                  )");
-
-    QVERIFY(query.exec());
+    QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
 }
 
 core::Account SqliteAccountRepositoryTest::retrieve_account(const core::AccountId& id) {
@@ -157,7 +153,16 @@ std::vector<core::Credential> SqliteAccountRepositoryTest::retrieve_credentials(
 
         credential.type = core::credential_type_from_string(query.value("type").toString());
 
-        credential.value = query.value("value").toString();
+        const auto value = query.value("value").toString();
+
+        if (credential.type == core::CredentialType::SecretQA) {
+            const auto document = QJsonDocument::fromJson(value.toUtf8());
+            const auto object = document.object();
+
+            credential.value = core::SecretQA{object.value("question").toString(), object.value("answer").toString()};
+        } else {
+            credential.value = value;
+        }
 
         credentials.push_back(std::move(credential));
     }
@@ -188,8 +193,9 @@ void SqliteAccountRepositoryTest::add_account_success_test() {
     data::SqliteAccountRepository repository{db_};
 
     const std::vector<core::Credential> credentials{
-        core::Credential{core::CredentialType::Email, "jfitzgerald1998@gmail.com"},
-        core::Credential{core::CredentialType::Password, "theSWAGLord()!!"},
+        core::Credential{core::CredentialType::Email, "user@example.com"},
+        core::Credential{core::CredentialType::Password, "examplePassword"},
+        core::Credential{core::CredentialType::SecretQA, core::SecretQA{"What is your favourite colour?", "Blue"}},
     };
 
     const core::Account gmail{"Gmail", credentials};
@@ -210,13 +216,7 @@ void SqliteAccountRepositoryTest::add_account_success_test() {
     // Check credentials were persisted
     const auto persisted_credentials = retrieve_credentials(gmail.id());
 
-    QCOMPARE(persisted_credentials.size(), credentials.size());
-
-    QCOMPARE(persisted_credentials[0].type, credentials[0].type);
-    QCOMPARE(persisted_credentials[0].value, credentials[0].value);
-
-    QCOMPARE(persisted_credentials[1].type, credentials[1].type);
-    QCOMPARE(persisted_credentials[1].value, credentials[1].value);
+    QVERIFY(std::ranges::is_permutation(persisted_credentials, gmail.credentials()));
 }
 
 void SqliteAccountRepositoryTest::add_account_duplicate_id_fails_test() {
@@ -237,14 +237,8 @@ void SqliteAccountRepositoryTest::add_account_duplicate_id_fails_test() {
     // Original account should still exist unchanged
     const auto persisted_account = retrieve_account(gmail.id());
 
-    for (const auto& expected : gmail.credentials()) {
-        const auto it = std::ranges::find(persisted_credentials, expected.id, &core::Credential::id);
-
-        QVERIFY(it != persisted_credentials.end());
-
-        QCOMPARE(it->type, expected.type);
-        QCOMPARE(it->value, expected.value);
-    }
+    QCOMPARE(persisted_account, gmail);
+    QVERIFY(retrieve_credentials(gmail.id()).empty());
 }
 
 void SqliteAccountRepositoryTest::find_account_by_id_success_test() {
