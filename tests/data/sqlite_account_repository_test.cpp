@@ -27,9 +27,13 @@ private slots:
     void init();
     void cleanup();
 
+    // CREATE
     void add_account_success_test();
     void add_account_duplicate_id_fails_test();
+    void add_account_duplicate_name_success_test();
+    void add_account_rollback_test();
 
+    // RETRIEVE
     void find_account_by_id_success_test();
     void find_account_by_id_not_found_test();
 
@@ -39,9 +43,11 @@ private slots:
     void list_accounts_success_test();
     void list_accounts_empty_test();
 
+    // UPDATE
     void update_account_success_test();
     void update_account_not_found_test();
 
+    // REMOVE
     void remove_account_success_test();
     void remove_account_not_found_test();
 
@@ -239,6 +245,64 @@ void SqliteAccountRepositoryTest::add_account_duplicate_id_fails_test() {
 
     QCOMPARE(persisted_account, gmail);
     QVERIFY(retrieve_credentials(gmail.id()).empty());
+}
+
+void SqliteAccountRepositoryTest::add_account_duplicate_name_success_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account first{"Gmail"};
+    const core::Account second{"Gmail"};
+
+    // Verify that the accounts have different IDs.
+    QVERIFY(first.id() != second.id());
+
+    // Methods under test
+    const auto first_result = repository.add(first);
+    const auto second_result = repository.add(second);
+
+    QVERIFY(first_result.has_value());
+    QVERIFY(second_result.has_value());
+
+    // Verify that both accounts were persisted independently.
+    QCOMPARE(retrieve_account(first.id()), first);
+    QCOMPARE(retrieve_account(second.id()), second);
+}
+
+void SqliteAccountRepositoryTest::add_account_rollback_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    // Force insertion of a specific credential to fail.
+    QSqlQuery query(db_);
+
+    QVERIFY2(query.exec(R"(
+        CREATE TRIGGER fail_credential_insert
+        BEFORE INSERT ON credentials
+        WHEN NEW.value = 'force-rollback'
+        BEGIN
+            SELECT RAISE(ABORT, 'Forced credential insertion failure');
+        END
+    )"),
+             qPrintable(query.lastError().text()));
+
+    const std::vector<core::Credential> credentials{
+        core::Credential{core::CredentialType::Email, "user@example.com"},
+        core::Credential{core::CredentialType::Password, "force-rollback"},
+    };
+
+    const core::Account gmail{"Gmail", credentials};
+
+    // Method under test.
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(repository.add(gmail)));
+
+    // Verify that the account and its credentials were rolled back.
+    QVERIFY(!does_account_exist(gmail.id()));
+    QVERIFY(retrieve_credentials(gmail.id()).empty());
+
+    // Verify that subsequent transactions can still succeed.
+    const core::Account github{"Github"};
+
+    QVERIFY(repository.add(github).has_value());
+    QCOMPARE(retrieve_account(github.id()), github);
 }
 
 void SqliteAccountRepositoryTest::find_account_by_id_success_test() {
