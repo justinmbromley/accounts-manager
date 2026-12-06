@@ -41,6 +41,9 @@ private slots:
     void find_accounts_by_name_success_test();
     void find_accounts_by_name_no_matches_test();
 
+    void find_account_invalid_secret_qa_json_test();
+    void find_account_invalid_secret_qa_fields_test();
+
     void list_accounts_success_test();
     void list_accounts_empty_test();
     void list_accounts_with_credentials_test();
@@ -54,6 +57,9 @@ private slots:
     // REMOVE
     void remove_account_success_test();
     void remove_account_not_found_test();
+
+    // Persistence
+    void account_persistence_test();
 
 private:
     void insert_account(const core::Account& account);
@@ -400,6 +406,76 @@ void SqliteAccountRepositoryTest::find_accounts_by_name_no_matches_test() {
     QVERIFY(results.empty());
 }
 
+void SqliteAccountRepositoryTest::find_account_invalid_secret_qa_json_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account gmail{
+        "Gmail", {core::Credential{core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"}}}};
+
+    QVERIFY(repository.add(gmail).has_value());
+
+    // Deliberately corrupt the stored credential.
+    QSqlQuery query(db_);
+
+    QVERIFY2(query.prepare(R"(
+        UPDATE credentials
+        SET value = :value
+        WHERE account_id = :account_id
+    )"),
+             qPrintable(query.lastError().text()));
+
+    query.bindValue(":account_id", gmail.id().value.toString());
+
+    // Define the invalid values
+    const std::vector<QString> invalid_values{"not valid JSON", "[]"};
+
+    // Replace the stored credential
+    for (const auto& value : invalid_values) {
+        query.bindValue(":value", value);
+
+        QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
+        QCOMPARE(query.numRowsAffected(), 1);
+
+        // Method under test.
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(repository.find_by_id(gmail.id())));
+    }
+}
+
+void SqliteAccountRepositoryTest::find_account_invalid_secret_qa_fields_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account gmail{
+        "Gmail", {core::Credential{core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"}}}};
+
+    QVERIFY(repository.add(gmail).has_value());
+
+    // Replace the stored credential with invalid JSON objects.
+    QSqlQuery query(db_);
+
+    QVERIFY2(query.prepare(R"(
+        UPDATE credentials
+        SET value = :value
+        WHERE account_id = :account_id
+    )"),
+             qPrintable(query.lastError().text()));
+
+    query.bindValue(":account_id", gmail.id().value.toString());
+
+    const std::vector<QString> invalid_values{R"({})", R"({"question": "Favourite colour?"})", R"({"answer": "Blue"})",
+                                              R"({"question": 123, "answer": "Blue"})",
+                                              R"({"question": "Favourite colour?", "answer": 123})"};
+
+    for (const auto& value : invalid_values) {
+        query.bindValue(":value", value);
+
+        QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
+        QCOMPARE(query.numRowsAffected(), 1);
+
+        // Method under test.
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(repository.find_by_id(gmail.id())));
+    }
+}
+
 void SqliteAccountRepositoryTest::list_accounts_success_test() {
     data::SqliteAccountRepository repository{db_};
 
@@ -618,6 +694,73 @@ void SqliteAccountRepositoryTest::remove_account_not_found_test() {
 
     QVERIFY(!result.has_value());
     QCOMPARE(result.error(), core::DeleteAccountError::NotFound);
+}
+
+void SqliteAccountRepositoryTest::account_persistence_test() {
+    QTemporaryDir temp_dir;
+
+    QVERIFY(temp_dir.isValid());
+
+    const auto path = temp_dir.filePath("accounts.sqlite");
+
+    // Helper to close and remove the current database connection.
+    const auto close_connection = [this]() {
+        const auto name = db_.connectionName();
+
+        db_.close();
+        db_ = QSqlDatabase{};
+
+        QSqlDatabase::removeDatabase(name);
+    };
+
+    // Close the in-memory database created by init().
+    close_connection();
+
+    // Ensure the file is closed before the temporary directory
+    // is destroyed, even if an assertion fails.
+    const auto guard = qScopeGuard([this]() { db_.close(); });
+
+    const core::Account gmail{
+        "Gmail",
+        {core::Credential{core::CredentialType::Email, "user@example.com"},
+         core::Credential{core::CredentialType::Password, "examplePassword"},
+         core::Credential{core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"}}}};
+
+    // Open the file-based database.
+    db_ = data::open_database(path);
+
+    QVERIFY(data::initialise_schema(db_));
+
+    {
+        data::SqliteAccountRepository repository{db_};
+
+        // Persist the account and its credentials.
+        QVERIFY(repository.add(gmail).has_value());
+    }
+
+    // Completely close and remove the original connection.
+    close_connection();
+
+    // Reopen the same database file.
+    db_ = data::open_database(path);
+
+    {
+        data::SqliteAccountRepository repository{db_};
+
+        // Method under test.
+        const auto result = repository.find_by_id(gmail.id());
+
+        QVERIFY(result.has_value());
+
+        // Verify that the account survived reopening.
+        QCOMPARE(result->id(), gmail.id());
+        QCOMPARE(result->name(), gmail.name());
+        QCOMPARE(result->created_at(), gmail.created_at());
+        QCOMPARE(result->updated_at(), gmail.updated_at());
+
+        // Verify that all credentials survived reopening.
+        QVERIFY(std::ranges::is_permutation(result->credentials(), gmail.credentials()));
+    }
 }
 
 QTEST_MAIN(SqliteAccountRepositoryTest)
