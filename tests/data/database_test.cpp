@@ -31,6 +31,10 @@ private slots:
     void initialise_schema_cascade_test();
     void initialise_schema_index_test();
     void initialise_schema_rollback_test();
+
+    void initialise_schema_transaction_fail_test();
+    void initialise_schema_accounts_creation_fail_test();
+    void initialise_schema_credentials_creation_fail_test();
 };
 
 // Runs after each test, once the test's local
@@ -356,6 +360,61 @@ void DatabaseTest::initialise_schema_rollback_test() {
 
     // Existing tables should remain unaffected.
     QVERIFY(db.tables().contains("idx_credentials_account_id"));
+}
+
+void DatabaseTest::initialise_schema_transaction_fail_test() {
+    auto db = data::open_database(":memory:");
+
+    // Start an existing transaction.
+    QVERIFY(db.transaction());
+
+    // Cannot begin a nested transaction.
+    QVERIFY(!data::initialise_schema(db));
+
+    // No schema should have been created.
+    QVERIFY(!db.tables().contains("accounts"));
+    QVERIFY(!db.tables().contains("credentials"));
+
+    // Existing transaction should remain active.
+    QVERIFY(db.rollback());
+}
+
+void DatabaseTest::initialise_schema_accounts_creation_fail_test() {
+    auto db = data::open_database(":memory:");
+
+    QSqlQuery query(db);
+
+    // Create a conflicting index.
+    QVERIFY(query.exec("CREATE TABLE existing (id TEXT)"));
+    QVERIFY(query.exec("CREATE INDEX accounts ON existing(id)"));
+
+    QVERIFY(!data::initialise_schema(db));
+
+    // Neither schema table should exist.
+    QVERIFY(!db.tables().contains("accounts"));
+    QVERIFY(!db.tables().contains("credentials"));
+
+    // Existing table should remain unaffected.
+    QVERIFY(db.tables().contains("existing"));
+}
+
+void DatabaseTest::initialise_schema_credentials_creation_fail_test() {
+    auto db = data::open_database(":memory:");
+
+    QSqlQuery query(db);
+
+    // Create a conflicting index.
+    QVERIFY(query.exec("CREATE TABLE existing (id TEXT)"));
+    QVERIFY(query.exec("CREATE INDEX credentials ON existing(id)"));
+
+    QVERIFY(!data::initialise_schema(db));
+
+    // Accounts table creation should have been rolled back.
+    QVERIFY(!db.tables().contains("accounts"));
+    QVERIFY(!db.tables().contains("credentials"));
+
+    // Existing table should remain unaffected.
+    QVERIFY(db.tables().contains("existing"));
 }
 
 QTEST_GUILESS_MAIN(DatabaseTest)
