@@ -36,16 +36,20 @@ private slots:
     // RETRIEVE
     void find_account_by_id_success_test();
     void find_account_by_id_not_found_test();
+    void find_account_by_id_with_credentials_test();
 
     void find_accounts_by_name_success_test();
     void find_accounts_by_name_no_matches_test();
 
     void list_accounts_success_test();
     void list_accounts_empty_test();
+    void list_accounts_with_credentials_test();
 
     // UPDATE
     void update_account_success_test();
     void update_account_not_found_test();
+    void update_account_rollback_test();
+    void update_account_existing_credentials_test();
 
     // REMOVE
     void remove_account_success_test();
@@ -333,6 +337,34 @@ void SqliteAccountRepositoryTest::find_account_by_id_not_found_test() {
     QVERIFY(!result.has_value());
 }
 
+void SqliteAccountRepositoryTest::find_account_by_id_with_credentials_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const std::vector<core::Credential> credentials{
+        core::Credential{core::CredentialType::Email, "user@example.com"},
+        core::Credential{core::CredentialType::Password, "examplePassword"},
+        core::Credential{core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"}},
+    };
+
+    const core::Account gmail{"Gmail", credentials};
+
+    QVERIFY(repository.add(gmail).has_value());
+
+    // Method under test.
+    const auto result = repository.find_by_id(gmail.id());
+
+    QVERIFY(result.has_value());
+
+    // Verify account fields.
+    QCOMPARE(result->id(), gmail.id());
+    QCOMPARE(result->name(), gmail.name());
+    QCOMPARE(result->created_at(), gmail.created_at());
+    QCOMPARE(result->updated_at(), gmail.updated_at());
+
+    // Verify credentials were reconstructed correctly.
+    QVERIFY(std::ranges::is_permutation(result->credentials(), gmail.credentials()));
+}
+
 void SqliteAccountRepositoryTest::find_accounts_by_name_success_test() {
     data::SqliteAccountRepository repository{db_};
 
@@ -404,6 +436,38 @@ void SqliteAccountRepositoryTest::list_accounts_empty_test() {
     QVERIFY(accounts.empty());
 }
 
+void SqliteAccountRepositoryTest::list_accounts_with_credentials_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account github{"Github",
+                               {core::Credential{core::CredentialType::Email, "user@example.com"},
+                                core::Credential{core::CredentialType::Password, "password123"}}};
+
+    const core::Account gitlab{
+        "Gitlab", {core::Credential{core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"}}}};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(github).has_value());
+    QVERIFY(repository.add(gitlab).has_value());
+    QVERIFY(repository.add(outlook).has_value());
+
+    // Method under test.
+    const auto results = repository.list();
+
+    QCOMPARE(results.size(), 3);
+
+    QCOMPARE(results[0].id(), github.id());
+    QCOMPARE(results[1].id(), gitlab.id());
+    QCOMPARE(results[2].id(), outlook.id());
+
+    QVERIFY(std::ranges::is_permutation(results[0].credentials(), github.credentials()));
+
+    QVERIFY(std::ranges::is_permutation(results[1].credentials(), gitlab.credentials()));
+
+    QVERIFY(results[2].credentials().empty());
+}
+
 void SqliteAccountRepositoryTest::update_account_success_test() {
     data::SqliteAccountRepository repository{db_};
 
@@ -459,19 +523,88 @@ void SqliteAccountRepositoryTest::update_account_not_found_test() {
     QVERIFY(!does_account_exist(account.id()));
 }
 
+void SqliteAccountRepositoryTest::update_account_rollback_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account original{"Gmail", {core::Credential{core::CredentialType::Email, "user@example.com"}}};
+
+    QVERIFY(repository.add(original).has_value());
+
+    QSqlQuery query(db_);
+
+    QVERIFY2(query.exec(R"(
+        CREATE TRIGGER fail_credential_insert
+        BEFORE INSERT ON credentials
+        WHEN NEW.value = 'force-rollback'
+        BEGIN
+            SELECT RAISE(ABORT, 'Forced credential insertion failure');
+        END
+    )"),
+             qPrintable(query.lastError().text()));
+
+    auto modified = original;
+
+    modified.update_name("Personal Gmail");
+
+    modified.add_credential(core::Credential{core::CredentialType::Password, "force-rollback"});
+
+    // Method under test.
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(repository.update(modified)));
+
+    // Verify that the original account remains unchanged.
+    const auto persisted_account = retrieve_account(original.id());
+
+    QCOMPARE(persisted_account.name(), original.name());
+    QCOMPARE(persisted_account.created_at(), original.created_at());
+    QCOMPARE(persisted_account.updated_at(), original.updated_at());
+
+    QVERIFY(std::ranges::is_permutation(retrieve_credentials(original.id()), original.credentials()));
+}
+
+void SqliteAccountRepositoryTest::update_account_existing_credentials_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account original{"Gmail", {core::Credential{core::CredentialType::Password, "oldPassword"}}};
+
+    QVERIFY(repository.add(original).has_value());
+
+    const std::vector<core::Credential> new_credentials{
+        core::Credential{core::CredentialType::Password, "newPassword"},
+        core::Credential{core::CredentialType::Email, "user@example.com"}};
+
+    const auto modified = core::Account::restore(original.id(), original.name(), new_credentials, original.created_at(),
+                                                 original.updated_at().addMSecs(1));
+
+    // Method under test.
+    const auto result = repository.update(modified);
+
+    QVERIFY(result.has_value());
+
+    // Verify that the existing credentials were replaced.
+    const auto persisted_credentials = retrieve_credentials(original.id());
+
+    QVERIFY(std::ranges::is_permutation(persisted_credentials, new_credentials));
+}
+
 void SqliteAccountRepositoryTest::remove_account_success_test() {
     data::SqliteAccountRepository repository{db_};
 
-    const core::Account gmail{"Gmail"};
+    const core::Account gmail{"Gmail",
+                              {core::Credential{core::CredentialType::Email, "user@example.com"},
+                               core::Credential{core::CredentialType::Password, "examplePassword"}}};
 
     QVERIFY(repository.add(gmail).has_value());
     QVERIFY(does_account_exist(gmail.id()));
+    QCOMPARE(retrieve_credentials(gmail.id()).size(), 2);
 
-    // Method under test
+    // Method under test.
     const auto result = repository.remove(gmail.id());
 
     QVERIFY(result.has_value());
     QVERIFY(!does_account_exist(gmail.id()));
+
+    // Verify cascading deletion.
+    QVERIFY(retrieve_credentials(gmail.id()).empty());
 }
 
 void SqliteAccountRepositoryTest::remove_account_not_found_test() {
