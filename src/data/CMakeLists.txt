@@ -1,13 +1,16 @@
-find_package(Qt6 REQUIRED COMPONENTS Core)
-
 add_library(accounts_data
+    Database.cpp
+    Database.h
     InMemoryAccountRepository.cpp
     InMemoryAccountRepository.h
+    SqliteAccountRepository.cpp
+    SqliteAccountRepository.h
 )
 
 target_link_libraries(accounts_data
     PUBLIC
         Qt6::Core
+        Qt6::Sql
         accounts_core
 )
 
