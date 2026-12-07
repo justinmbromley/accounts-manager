@@ -1,6 +1,7 @@
-#pragma
+#pragma once
 
 #include "AccountRepository.h"
+
 #include <QSqlDatabase>
 
 namespace data {
