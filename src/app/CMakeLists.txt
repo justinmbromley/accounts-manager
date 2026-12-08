@@ -6,6 +6,7 @@ add_executable(accounts_manager
 
 target_link_libraries(accounts_manager
     PRIVATE accounts_core
+    PRIVATE accounts_ui
     PRIVATE Qt6::Core
     PRIVATE Qt6::Widgets
 )
