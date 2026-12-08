@@ -13,6 +13,7 @@ find_package(Qt6 REQUIRED COMPONENTS
     Core
     Sql
     Test
+    Widgets
 )
 
 enable_testing()
