@@ -3,9 +3,10 @@
 
 namespace ui {
 
-MainWindow::MainWindow(QWidget* parent) :
+MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     QMainWindow(parent),
-    ui_(std::make_unique<Ui::MainWindow>()) {
+    ui_(std::make_unique<Ui::MainWindow>()),
+    service_(service) {
 
     ui_->setupUi(this);
 
