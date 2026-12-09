@@ -6,7 +6,6 @@
 #include "Account.h"
 #include "AccountListModel.h"
 #include "AccountSummary.h"
-#include "Credential.h"
 #include "CredentialType.h"
 
 class AccountListModelTest : public QObject {
