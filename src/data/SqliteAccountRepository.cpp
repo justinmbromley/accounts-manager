@@ -242,33 +242,60 @@ std::optional<core::Account> SqliteAccountRepository::find_by_id(const core::Acc
 std::vector<core::AccountSummary> SqliteAccountRepository::find_accounts_by_name(const QString& query) const {
     QSqlQuery sql_query(db_);
 
-    // Retrieve accounts whose names contain the search query.
+    // Retrieve matching accounts and their preferred identifiers.
     if (!sql_query.prepare(R"(
-        SELECT id, name
+        SELECT
+            accounts.id,
+            accounts.name,
+            accounts.updated_at,
+            COALESCE(
+                (
+                    SELECT credentials.value
+                    FROM credentials
+                    WHERE credentials.account_id = accounts.id
+                        AND credentials.type IN ('EMAIL', 'USERNAME')
+                    ORDER BY
+                        CASE credentials.type
+                            WHEN 'EMAIL' THEN 0
+                            ELSE 1
+                        END,
+                        credentials.id
+                    LIMIT 1
+                ),
+                ''
+            ) AS identifier
         FROM accounts
-        WHERE name LIKE :name
-        ORDER BY name COLLATE NOCASE, id
+        WHERE accounts.name LIKE :name ESCAPE '!'
+        ORDER BY accounts.name COLLATE NOCASE, accounts.id
     )")) {
         throw std::runtime_error(sql_query.lastError().text().toStdString());
     }
 
-    // Anything that has the query in it
-    sql_query.bindValue(":name", "%" + query + "%");
+    // Escape special LIKE characters so user input is treated literally.
+    QString escaped_query = query;
+
+    escaped_query.replace("!", "!!");
+    escaped_query.replace("%", "!%");
+    escaped_query.replace("_", "!_");
+
+    sql_query.bindValue(":name", "%" + escaped_query + "%");
+
     if (!sql_query.exec()) {
         throw std::runtime_error(sql_query.lastError().text().toStdString());
     }
 
     std::vector<core::AccountSummary> accounts;
 
-    // Retrieve every matching account summary.
+    // Reconstruct each account summary.
     while (sql_query.next()) {
-        // Add account to the accounts vector
-        accounts.push_back(
-            core::AccountSummary{.id = core::AccountId{QUuid::fromString(sql_query.value("id").toString())},
-                                 .name = sql_query.value("name").toString()});
+        accounts.push_back(core::AccountSummary{
+            .id = core::AccountId{QUuid::fromString(sql_query.value("id").toString())},
+            .name = sql_query.value("name").toString(),
+            .identifier = sql_query.value("identifier").toString(),
+            .updated_at = QDateTime::fromString(sql_query.value("updated_at").toString(), Qt::ISODateWithMs)});
     }
 
-    // Check whether the retrieval had failed
+    // Check whether an error occurred during retrieval.
     if (sql_query.lastError().isValid()) {
         throw std::runtime_error(sql_query.lastError().text().toStdString());
     }

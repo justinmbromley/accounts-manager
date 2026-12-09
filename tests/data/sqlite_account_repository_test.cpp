@@ -41,6 +41,13 @@ private slots:
     void find_accounts_by_name_success_test();
     void find_accounts_by_name_no_matches_test();
 
+    void find_accounts_by_name_duplicate_names_test();
+    void find_accounts_by_name_prefers_email_test();
+    void find_accounts_by_name_username_fallback_test();
+    void find_accounts_by_name_no_identifier_test();
+    void find_accounts_by_name_empty_query_test();
+    void find_accounts_by_name_literal_query_test();
+
     void find_account_invalid_secret_qa_json_test();
     void find_account_invalid_secret_qa_fields_test();
 
@@ -404,6 +411,125 @@ void SqliteAccountRepositoryTest::find_accounts_by_name_no_matches_test() {
     const auto results = repository.find_accounts_by_name("Outlook");
 
     QVERIFY(results.empty());
+}
+
+void SqliteAccountRepositoryTest::find_accounts_by_name_duplicate_names_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account personal{"Gmail", {core::Credential{core::CredentialType::Email, "personal@example.com"}}};
+
+    const core::Account work{"Gmail", {core::Credential{core::CredentialType::Email, "work@example.com"}}};
+
+    QVERIFY(repository.add(personal).has_value());
+    QVERIFY(repository.add(work).has_value());
+
+    const auto results = repository.find_accounts_by_name("Gmail");
+
+    QCOMPARE(results.size(), 2);
+
+    // Locate each account by its ID rather than assuming an order.
+    const auto personal_result =
+        std::ranges::find_if(results, [&personal](const auto& summary) { return summary.id == personal.id(); });
+
+    const auto work_result =
+        std::ranges::find_if(results, [&work](const auto& summary) { return summary.id == work.id(); });
+
+    QVERIFY(personal_result != results.end());
+    QVERIFY(work_result != results.end());
+
+    QCOMPARE(personal_result->name, personal.name());
+    QCOMPARE(personal_result->identifier, QString{"personal@example.com"});
+    QCOMPARE(personal_result->updated_at, personal.updated_at());
+
+    QCOMPARE(work_result->name, work.name());
+    QCOMPARE(work_result->identifier, QString{"work@example.com"});
+    QCOMPARE(work_result->updated_at, work.updated_at());
+}
+
+void SqliteAccountRepositoryTest::find_accounts_by_name_prefers_email_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account github{"GitHub",
+                               {
+                                   core::Credential{core::CredentialType::Username, "github_user"},
+                                   core::Credential{core::CredentialType::Email, "user@example.com"},
+                               }};
+
+    QVERIFY(repository.add(github).has_value());
+
+    const auto results = repository.find_accounts_by_name("GitHub");
+
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results[0].id, github.id());
+    QCOMPARE(results[0].identifier, QString{"user@example.com"});
+}
+
+void SqliteAccountRepositoryTest::find_accounts_by_name_username_fallback_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account github{"GitHub",
+                               {
+                                   core::Credential{core::CredentialType::Username, "github_user"},
+                                   core::Credential{core::CredentialType::Password, "examplePassword"},
+                               }};
+
+    QVERIFY(repository.add(github).has_value());
+
+    const auto results = repository.find_accounts_by_name("GitHub");
+
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results[0].identifier, QString{"github_user"});
+}
+
+void SqliteAccountRepositoryTest::find_accounts_by_name_no_identifier_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account account{
+        "Gmail",
+        {
+            core::Credential{core::CredentialType::Password, "examplePassword"},
+            core::Credential{core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"}},
+        }};
+
+    QVERIFY(repository.add(account).has_value());
+
+    const auto results = repository.find_accounts_by_name("Gmail");
+
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results[0].id, account.id());
+    QVERIFY(results[0].identifier.isEmpty());
+    QCOMPARE(results[0].updated_at, account.updated_at());
+}
+
+void SqliteAccountRepositoryTest::find_accounts_by_name_empty_query_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account gmail{"Gmail"};
+    const core::Account github{"GitHub"};
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(gmail).has_value());
+    QVERIFY(repository.add(github).has_value());
+    QVERIFY(repository.add(outlook).has_value());
+
+    const auto results = repository.find_accounts_by_name("");
+
+    QCOMPARE(results.size(), 3);
+}
+
+void SqliteAccountRepositoryTest::find_accounts_by_name_literal_query_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account first{"100% Account"};
+    const core::Account second{"Gmail"};
+
+    QVERIFY(repository.add(first).has_value());
+    QVERIFY(repository.add(second).has_value());
+
+    const auto results = repository.find_accounts_by_name("%");
+
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results[0].id, first.id());
 }
 
 void SqliteAccountRepositoryTest::find_account_invalid_secret_qa_json_test() {
