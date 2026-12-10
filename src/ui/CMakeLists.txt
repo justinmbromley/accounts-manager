@@ -3,8 +3,13 @@ add_library(accounts_ui STATIC
     windows/MainWindow.cpp
     windows/MainWindow.h
     windows/MainWindow.ui
+
     model/AccountListModel.cpp
     model/AccountListModel.h
+
+    dialogs/AccountDialog.cpp
+    dialogs/AccountDialog.h
+    dialogs/AccountDialog.ui
 )
 
 set_target_properties(accounts_ui PROPERTIES
@@ -16,6 +21,7 @@ set_target_properties(accounts_ui PROPERTIES
 target_include_directories(accounts_ui PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/windows
     ${CMAKE_CURRENT_SOURCE_DIR}/model
+    ${CMAKE_CURRENT_SOURCE_DIR}/dialogs
 )
 
 # UI dependencies
