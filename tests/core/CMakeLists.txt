@@ -56,6 +56,22 @@ target_link_libraries(test_credential_type
 
 add_test(NAME test_credential_type COMMAND test_credential_type)
 
+# Account validation
+qt_add_executable(test_account_validator
+    account_validator_test.cpp
+)
+
+target_link_libraries(test_account_validator
+    PRIVATE
+        Qt6::Test
+        accounts_core
+)
+
+add_test(
+    NAME test_account_validator
+    COMMAND test_account_validator
+)
+
 # Credential Validation
 qt_add_executable(test_credential_validator
     credential_validator_test.cpp
