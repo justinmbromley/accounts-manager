@@ -1,4 +1,5 @@
 #include "CredentialValidator.h"
+#include "Credential.h"
 
 #include <QString>
 
@@ -25,5 +26,7 @@ bool is_valid_credential(const Credential& credential) {
 
     return !std::get<QString>(credential.value).trimmed().isEmpty();
 }
+
+bool are_valid_credentials(const Credential& credential) { return true; }
 
 } // namespace core

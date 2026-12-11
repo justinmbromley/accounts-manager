@@ -1,10 +1,15 @@
 #include "MainWindow.h"
 
+#include "AccountDialog.h"
 #include "AccountListModel.h"
 #include "AccountService.h"
 #include "AccountSummary.h"
 #include "ui_MainWindow.h"
 
+#include <QMessageBox>
+#include <QPushButton>
+
+#include <exception>
 #include <utility>
 #include <vector>
 
@@ -28,11 +33,55 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     ui_->editAccountButton->setEnabled(false);
     ui_->deleteAccountButton->setEnabled(false);
 
+    // Open the account creation dialog when the button is clicked.
+    connect(ui_->addAccountButton, &QPushButton::clicked, this, &MainWindow::add_account);
+
     // Populate the account list with existing accounts.
     refresh_accounts();
 }
 
 MainWindow::~MainWindow() = default;
+
+// ACCOUNT CREATION
+
+void MainWindow::add_account() {
+    // Construct a dialog for collecting the new account information.
+    AccountDialog dialog{this};
+
+    // Stop account creation if the user cancels or closes the dialog.
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    try {
+        // Create and persist the account through the service.
+        const auto result = service_.create_account(dialog.account_name(), dialog.credentials());
+
+        // Report account creation failures returned by the service.
+        if (!result.has_value()) {
+            QMessageBox::warning(this, "Account creation failed", "Unable to create the account.");
+
+            return;
+        }
+    } catch (const std::exception&) {
+        // Handle unexpected failures such as database errors.
+        QMessageBox::critical(this, "Account creation failed",
+                              "An unexpected error occurred while creating the account.");
+
+        return;
+    }
+
+    try {
+        // Refresh the account list after successful creation.
+        refresh_accounts();
+    } catch (const std::exception&) {
+        // The account was saved, but the list could not be refreshed.
+        QMessageBox::warning(this, "Account list refresh failed",
+                             "The account was created, but the account list could not be refreshed.");
+    }
+}
+
+// ACCOUNT LIST MANAGEMENT
 
 void MainWindow::refresh_accounts() {
     // Retrieve all accounts through the account service.
