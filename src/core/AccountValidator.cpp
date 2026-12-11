@@ -3,9 +3,8 @@
 namespace core {
 
 bool is_valid_account_name(const QString& name) {
-    Q_UNUSED(name);
-
-    return false;
+    // An account name must contain at least one non-whitespace character.
+    return !name.trimmed().isEmpty();
 }
 
 } // namespace core
