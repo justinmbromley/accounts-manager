@@ -1,4 +1,5 @@
 #include "AccountService.h"
+#include "AccountValidator.h"
 #include "CredentialValidator.h"
 
 namespace core {
@@ -10,20 +11,23 @@ AccountService::AccountService(AccountRepository& repository) :
 // CREATE
 std::expected<AccountId, CreateAccountError>
 AccountService::create_account(const QString& name, const std::vector<Credential>& credentials) {
-    if (name.trimmed().isEmpty()) {
+    // Validate the supplied account name.
+    if (!is_valid_account_name(name)) {
         return std::unexpected(CreateAccountError::EmptyName);
     }
 
-    for (const auto& credential : credentials) {
-        if (!is_valid_credential(credential)) {
-            return std::unexpected(CreateAccountError::InvalidCredential);
-        }
+    // Ensure all supplied credentials satisfy the validation rules.
+    if (!are_valid_credentials(credentials)) {
+        return std::unexpected(CreateAccountError::InvalidCredential);
     }
 
+    // Construct the account using the normalised name.
     Account account{name.trimmed(), credentials};
     const auto id = account.id();
 
+    // Persist the account through the repository.
     auto result = repository_.add(account);
+
     if (!result) {
         return std::unexpected(result.error());
     }
@@ -44,17 +48,22 @@ std::vector<Account> AccountService::list_accounts() const { return repository_.
 
 // UPDATE
 std::expected<void, UpdateAccountError> AccountService::update_account_name(const AccountId& id, const QString& name) {
-    if (name.trimmed().isEmpty()) {
+    // Validate the supplied account name.
+    if (!is_valid_account_name(name)) {
         return std::unexpected(UpdateAccountError::EmptyName);
     }
 
+    // Retrieve the account to be updated.
     auto account = repository_.find_by_id(id);
+
     if (!account) {
         return std::unexpected(UpdateAccountError::NotFound);
     }
 
+    // Update the account using the normalised name.
     account->update_name(name.trimmed());
 
+    // Persist the updated account.
     return repository_.update(*account);
 }
 

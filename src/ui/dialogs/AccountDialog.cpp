@@ -1,5 +1,6 @@
 #include "AccountDialog.h"
 
+#include "AccountValidator.h"
 #include "CredentialValidator.h"
 #include "ui_AccountDialog.h"
 
@@ -81,7 +82,6 @@ void AccountDialog::accept() {
 }
 
 // CREDENTIAL ROW MANAGEMENT
-
 void AccountDialog::add_credential_row() {
     // Create a container to hold the widgets belonging to this credential.
     auto* container = new QWidget(ui_->credentialsContainer);
@@ -254,18 +254,9 @@ void AccountDialog::configure_credential_row(const CredentialRow& row) {
 // INPUT VALIDATION
 
 bool AccountDialog::can_accept() const {
-    // An account must have a non-empty name.
-    if (account_name().isEmpty()) {
-        return false;
-    }
-
-    // Retrieve the credentials constructed from the current input.
-    const auto entered_credentials = credentials();
-
-    // Ensure every supplied credential satisfies the domain validation rules.
-    // An empty credential collection is valid because credentials are optional.
-    return std::ranges::all_of(
-        entered_credentials, [](const core::Credential& credential) { return core::is_valid_credential(credential); });
+    // Validate the account name and all supplied credentials
+    // using the shared domain validation rules.
+    return core::is_valid_account_name(account_name()) && core::are_valid_credentials(credentials());
 }
 
 void AccountDialog::update_accept_button() {
