@@ -26,3 +26,6 @@ CTestTestfile.cmake
 *.swp
 *.swo
 build-coverage/
+
+# Database
+accounts.db

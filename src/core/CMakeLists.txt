@@ -7,6 +7,8 @@ add_library(accounts_core
     AccountSummary.h
     AccountService.cpp
     AccountService.h
+    AccountValidator.cpp
+    AccountValidator.h
     Credential.h
     CredentialType.cpp
     CredentialType.h
