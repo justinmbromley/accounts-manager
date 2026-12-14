@@ -2,10 +2,12 @@
 #include "Credential.h"
 #include "CredentialType.h"
 
+#include <QAction>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QEvent>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -45,14 +47,37 @@ private slots:
     void secret_qa_answer_field_visible_test();
     void credential_type_change_clears_input_test();
 
+    // CREDENTIAL VISIBILITY
+    void password_visibility_toggle_test();
+    void secret_qa_answer_visibility_toggle_test();
+    void visibility_action_hidden_for_email_test();
+    void visibility_reset_when_type_changes_test();
+    void visibility_toggle_preserves_value_test();
+
     // CONFIRMATION BUTTON
-    void accept_button_enabled_test();
-    void accept_button_disabled_test();
-    void accept_button_whitespace_test();
-    void accept_button_empty_credential_test();
-    void accept_button_valid_credential_test();
-    void accept_button_incomplete_secret_qa_test();
-    void accept_button_invalid_credential_removed_test();
+    void accept_button_always_enabled_test();
+
+    // VALIDATION FEEDBACK
+    void validation_errors_initially_hidden_test();
+
+    void account_name_error_on_submission_test();
+    void account_name_error_clears_when_corrected_test();
+
+    void credential_error_on_submission_test();
+    void credential_error_clears_when_corrected_test();
+    void credential_error_clears_on_type_change_test();
+    void credential_error_removed_with_row_test();
+
+    void multiple_validation_errors_test();
+    void new_credential_does_not_display_error_test();
+
+    void secret_qa_question_error_test();
+    void secret_qa_answer_error_test();
+
+    // VALIDATION FOCUS
+    void invalid_account_name_receives_focus_test();
+    void first_invalid_credential_receives_focus_test();
+    void invalid_secret_qa_answer_receives_focus_test();
 
     // DIALOG ACCEPTANCE
     void accept_valid_name_test();
@@ -166,8 +191,9 @@ void AccountDialogTest::initial_state_test() {
     QVERIFY(dialog_->account_name().isEmpty());
     QVERIFY(dialog_->credentials().empty());
 
-    // Confirmation should be disabled until valid input is entered.
-    QVERIFY(!accept_button_->isEnabled());
+    // Confirmation should remain available so users can
+    // request validation even when the input is incomplete.
+    QVERIFY(accept_button_->isEnabled());
 
     // Cancellation and credential creation should remain available.
     QVERIFY(cancel_button_->isEnabled());
@@ -470,51 +496,323 @@ void AccountDialogTest::credential_type_change_clears_input_test() {
     QCOMPARE(value_line_edit->echoMode(), QLineEdit::Normal);
 }
 
-// CONFIRMATION BUTTON
-void AccountDialogTest::accept_button_enabled_test() {
-    QVERIFY(!accept_button_->isEnabled());
-
-    // A valid name alone is sufficient to create an account.
-    name_line_edit_->setText("Gmail");
-
-    QVERIFY(accept_button_->isEnabled());
-}
-
-void AccountDialogTest::accept_button_disabled_test() {
-    name_line_edit_->setText("Gmail");
-
-    QVERIFY(accept_button_->isEnabled());
-
-    // Removing the account name should disable confirmation.
-    name_line_edit_->clear();
-
-    QVERIFY(!accept_button_->isEnabled());
-}
-
-void AccountDialogTest::accept_button_whitespace_test() {
-    name_line_edit_->setText("Gmail");
-
-    QVERIFY(accept_button_->isEnabled());
-
-    // Whitespace alone should not constitute a valid name.
-    name_line_edit_->setText("   ");
-
-    QVERIFY(!accept_button_->isEnabled());
-}
-
-void AccountDialogTest::accept_button_empty_credential_test() {
-    name_line_edit_->setText("Gmail");
-
-    QVERIFY(accept_button_->isEnabled());
-
-    // Adding an incomplete credential should disable confirmation.
+// CREDENTIAL VISIBILITY
+void AccountDialogTest::password_visibility_toggle_test() {
     auto* row = add_credential_row();
 
     QVERIFY(row);
-    QVERIFY(!accept_button_->isEnabled());
+    QVERIFY(select_credential_type(row, core::CredentialType::Password));
+
+    auto* value_line_edit = row->findChild<QLineEdit*>("credentialValueLineEdit");
+
+    auto* visibility_action = row->findChild<QAction*>("credentialVisibilityAction");
+
+    QVERIFY(value_line_edit);
+    QVERIFY(visibility_action);
+
+    value_line_edit->setText("examplePassword");
+
+    // Passwords must initially be masked.
+    QCOMPARE(value_line_edit->echoMode(), QLineEdit::Password);
+    QVERIFY(visibility_action->isVisible());
+    QVERIFY(!visibility_action->isChecked());
+
+    // Reveal the password.
+    visibility_action->trigger();
+
+    QCOMPARE(value_line_edit->echoMode(), QLineEdit::Normal);
+    QVERIFY(visibility_action->isChecked());
+
+    // Mask the password again.
+    visibility_action->trigger();
+
+    QCOMPARE(value_line_edit->echoMode(), QLineEdit::Password);
+    QVERIFY(!visibility_action->isChecked());
 }
 
-void AccountDialogTest::accept_button_valid_credential_test() {
+void AccountDialogTest::secret_qa_answer_visibility_toggle_test() {
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+    QVERIFY(select_credential_type(row, core::CredentialType::SecretQA));
+
+    auto* answer_line_edit = row->findChild<QLineEdit*>("credentialAnswerLineEdit");
+
+    auto* visibility_action = row->findChild<QAction*>("credentialAnswerVisibilityAction");
+
+    QVERIFY(answer_line_edit);
+    QVERIFY(visibility_action);
+
+    answer_line_edit->setText("Blue");
+
+    // The answer must initially be masked.
+    QCOMPARE(answer_line_edit->echoMode(), QLineEdit::Password);
+    QVERIFY(visibility_action->isVisible());
+    QVERIFY(!visibility_action->isChecked());
+
+    // Reveal the security answer.
+    visibility_action->trigger();
+
+    QCOMPARE(answer_line_edit->echoMode(), QLineEdit::Normal);
+    QCOMPARE(answer_line_edit->text(), QString{"Blue"});
+
+    // Mask the security answer again.
+    visibility_action->trigger();
+
+    QCOMPARE(answer_line_edit->echoMode(), QLineEdit::Password);
+    QCOMPARE(answer_line_edit->text(), QString{"Blue"});
+}
+
+void AccountDialogTest::visibility_action_hidden_for_email_test() {
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+    QVERIFY(select_credential_type(row, core::CredentialType::Email));
+
+    auto* visibility_action = row->findChild<QAction*>("credentialVisibilityAction");
+
+    auto* value_line_edit = row->findChild<QLineEdit*>("credentialValueLineEdit");
+
+    QVERIFY(visibility_action);
+    QVERIFY(value_line_edit);
+
+    // Email addresses do not require a visibility action.
+    QVERIFY(!visibility_action->isVisible());
+
+    QCOMPARE(value_line_edit->echoMode(), QLineEdit::Normal);
+}
+
+void AccountDialogTest::visibility_reset_when_type_changes_test() {
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+    QVERIFY(select_credential_type(row, core::CredentialType::Password));
+
+    auto* visibility_action = row->findChild<QAction*>("credentialVisibilityAction");
+
+    auto* value_line_edit = row->findChild<QLineEdit*>("credentialValueLineEdit");
+
+    QVERIFY(visibility_action);
+    QVERIFY(value_line_edit);
+
+    // Reveal the original password.
+    value_line_edit->setText("examplePassword");
+    visibility_action->trigger();
+
+    QCOMPARE(value_line_edit->echoMode(), QLineEdit::Normal);
+    QVERIFY(visibility_action->isChecked());
+
+    // Switch to a non-sensitive credential.
+    QVERIFY(select_credential_type(row, core::CredentialType::Email));
+
+    QVERIFY(!visibility_action->isVisible());
+    QVERIFY(!visibility_action->isChecked());
+    QVERIFY(value_line_edit->text().isEmpty());
+
+    // Switch back to a password credential.
+    QVERIFY(select_credential_type(row, core::CredentialType::Password));
+
+    // The new password must be masked by default.
+    QVERIFY(visibility_action->isVisible());
+    QVERIFY(!visibility_action->isChecked());
+
+    QCOMPARE(value_line_edit->echoMode(), QLineEdit::Password);
+}
+
+void AccountDialogTest::visibility_toggle_preserves_value_test() {
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+    QVERIFY(select_credential_type(row, core::CredentialType::Password));
+
+    auto* visibility_action = row->findChild<QAction*>("credentialVisibilityAction");
+
+    auto* value_line_edit = row->findChild<QLineEdit*>("credentialValueLineEdit");
+
+    QVERIFY(visibility_action);
+    QVERIFY(value_line_edit);
+
+    const QString password = "  examplePassword  ";
+
+    value_line_edit->setText(password);
+
+    // Revealing the password must preserve its value.
+    visibility_action->trigger();
+
+    QCOMPARE(value_line_edit->text(), password);
+
+    // Masking the password must also preserve its value.
+    visibility_action->trigger();
+
+    QCOMPARE(value_line_edit->text(), password);
+
+    // Verify that the retrieved credential remains unchanged.
+    const auto credentials = dialog_->credentials();
+
+    QCOMPARE(credentials.size(), std::size_t{1});
+
+    QVERIFY(std::holds_alternative<QString>(credentials.front().value));
+
+    QCOMPARE(std::get<QString>(credentials.front().value), password);
+}
+
+// CONFIRMATION BUTTON
+void AccountDialogTest::accept_button_always_enabled_test() {
+    // Confirmation should remain available with an empty name.
+    QVERIFY(accept_button_->isEnabled());
+
+    // Enter a valid account name.
+    name_line_edit_->setText("Gmail");
+
+    QVERIFY(accept_button_->isEnabled());
+
+    // Whitespace-only names should not disable confirmation.
+    name_line_edit_->setText("   ");
+
+    QVERIFY(accept_button_->isEnabled());
+
+    // Restore a valid account name.
+    name_line_edit_->setText("Gmail");
+
+    // Add an incomplete credential.
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+    QVERIFY(accept_button_->isEnabled());
+
+    auto* value_line_edit = row->findChild<QLineEdit*>("credentialValueLineEdit");
+
+    QVERIFY(value_line_edit);
+
+    // Complete the credential.
+    value_line_edit->setText("user@example.com");
+
+    QVERIFY(accept_button_->isEnabled());
+
+    // Make the credential invalid again.
+    value_line_edit->clear();
+
+    QVERIFY(accept_button_->isEnabled());
+
+    // Removing an invalid credential should not affect
+    // whether confirmation is available.
+    auto* remove_button = row->findChild<QPushButton*>("removeCredentialButton");
+
+    QVERIFY(remove_button);
+
+    remove_button->click();
+
+    QVERIFY(dialog_->credentials().empty());
+    QVERIFY(accept_button_->isEnabled());
+}
+
+// VALIDATION FEEDBACK
+void AccountDialogTest::validation_errors_initially_hidden_test() {
+    // Retrieve the account name validation label.
+    auto* name_error = dialog_->findChild<QLabel*>("accountNameErrorLabel");
+
+    QVERIFY(name_error);
+
+    // An empty account name should not immediately display an error.
+    QVERIFY(name_error->isHidden());
+    QVERIFY(name_error->text().isEmpty());
+
+    // Add an incomplete credential.
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+
+    auto* credential_error = row->findChild<QLabel*>("credentialErrorLabel");
+
+    QVERIFY(credential_error);
+
+    // Newly created credentials should not immediately display errors.
+    QVERIFY(credential_error->isHidden());
+    QVERIFY(credential_error->text().isEmpty());
+}
+
+void AccountDialogTest::account_name_error_on_submission_test() {
+    dialog_->show();
+
+    auto* error_label = dialog_->findChild<QLabel*>("accountNameErrorLabel");
+
+    QVERIFY(error_label);
+    QVERIFY(error_label->isHidden());
+
+    QSignalSpy accepted_spy{dialog_.get(), &QDialog::accepted};
+
+    QVERIFY(accepted_spy.isValid());
+
+    // Attempt to submit without an account name.
+    accept_button_->click();
+
+    // Explain why the submission failed.
+    QVERIFY(!error_label->isHidden());
+
+    QCOMPARE(error_label->text(), QString{"Enter an account name."});
+
+    // Invalid input must not close the dialog.
+    QVERIFY(dialog_->isVisible());
+    QCOMPARE(accepted_spy.count(), 0);
+}
+
+void AccountDialogTest::account_name_error_clears_when_corrected_test() {
+    auto* error_label = dialog_->findChild<QLabel*>("accountNameErrorLabel");
+
+    QVERIFY(error_label);
+
+    // Trigger validation with an empty account name.
+    dialog_->accept();
+
+    QVERIFY(!error_label->isHidden());
+
+    // Whitespace alone should not resolve the error.
+    name_line_edit_->setText("   ");
+
+    QVERIFY(!error_label->isHidden());
+
+    // Correct the invalid account name.
+    name_line_edit_->setText("Gmail");
+
+    // Validation feedback should disappear immediately.
+    QVERIFY(error_label->isHidden());
+    QVERIFY(error_label->text().isEmpty());
+}
+
+void AccountDialogTest::credential_error_on_submission_test() {
+    dialog_->show();
+
+    name_line_edit_->setText("Gmail");
+
+    // Add an incomplete email credential.
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+    QVERIFY(select_credential_type(row, core::CredentialType::Email));
+
+    auto* error_label = row->findChild<QLabel*>("credentialErrorLabel");
+
+    QVERIFY(error_label);
+    QVERIFY(error_label->isHidden());
+
+    QSignalSpy accepted_spy{dialog_.get(), &QDialog::accepted};
+
+    QVERIFY(accepted_spy.isValid());
+
+    // Attempt to submit the incomplete account.
+    accept_button_->click();
+
+    // Explain why the credential is invalid.
+    QVERIFY(!error_label->isHidden());
+
+    QCOMPARE(error_label->text(), QString{"Enter an email address or remove this credential."});
+
+    // The invalid credential must prevent acceptance.
+    QVERIFY(dialog_->isVisible());
+    QCOMPARE(accepted_spy.count(), 0);
+}
+
+void AccountDialogTest::credential_error_clears_when_corrected_test() {
     name_line_edit_->setText("Gmail");
 
     auto* row = add_credential_row();
@@ -524,21 +822,274 @@ void AccountDialogTest::accept_button_valid_credential_test() {
 
     auto* value_line_edit = row->findChild<QLineEdit*>("credentialValueLineEdit");
 
+    auto* error_label = row->findChild<QLabel*>("credentialErrorLabel");
+
     QVERIFY(value_line_edit);
-    QVERIFY(!accept_button_->isEnabled());
+    QVERIFY(error_label);
 
-    // Completing the credential should enable confirmation.
-    value_line_edit->setText("user@example.com");
+    // Trigger validation.
+    dialog_->accept();
 
-    QVERIFY(accept_button_->isEnabled());
+    QVERIFY(!error_label->isHidden());
 
-    // Whitespace-only credential values should be rejected.
+    // Whitespace alone should not resolve the error.
     value_line_edit->setText("   ");
 
-    QVERIFY(!accept_button_->isEnabled());
+    QVERIFY(!error_label->isHidden());
+
+    // Complete the credential.
+    value_line_edit->setText("user@example.com");
+
+    // The error should disappear without another submission.
+    QVERIFY(error_label->isHidden());
+    QVERIFY(error_label->text().isEmpty());
+
+    // A corrected account should now be accepted.
+    QSignalSpy accepted_spy{dialog_.get(), &QDialog::accepted};
+
+    dialog_->accept();
+
+    QCOMPARE(accepted_spy.count(), 1);
 }
 
-void AccountDialogTest::accept_button_incomplete_secret_qa_test() {
+void AccountDialogTest::credential_error_clears_on_type_change_test() {
+    name_line_edit_->setText("Gmail");
+
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+    QVERIFY(select_credential_type(row, core::CredentialType::Email));
+
+    auto* error_label = row->findChild<QLabel*>("credentialErrorLabel");
+
+    QVERIFY(error_label);
+
+    // Trigger an error for the incomplete email credential.
+    dialog_->accept();
+
+    QVERIFY(!error_label->isHidden());
+
+    // Change to a different credential type.
+    QVERIFY(select_credential_type(row, core::CredentialType::Password));
+
+    // Previous validation feedback should be cleared.
+    QVERIFY(error_label->isHidden());
+    QVERIFY(error_label->text().isEmpty());
+
+    // The new credential must still be validated on submission.
+    dialog_->accept();
+
+    QVERIFY(!error_label->isHidden());
+}
+
+void AccountDialogTest::credential_error_removed_with_row_test() {
+    name_line_edit_->setText("Gmail");
+
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+
+    auto* error_label = row->findChild<QLabel*>("credentialErrorLabel");
+
+    auto* remove_button = row->findChild<QPushButton*>("removeCredentialButton");
+
+    QVERIFY(error_label);
+    QVERIFY(remove_button);
+
+    // Display the error for the incomplete credential.
+    dialog_->accept();
+
+    QVERIFY(!error_label->isHidden());
+
+    // Remove the invalid credential.
+    remove_button->click();
+
+    // Process widgets scheduled for destruction.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    // Neither the credential nor its error label should remain.
+    QVERIFY(dialog_->credentials().empty());
+
+    QVERIFY(dialog_->findChildren<QLabel*>("credentialErrorLabel").empty());
+
+    // Credentials are optional, so the account can now be accepted.
+    QSignalSpy accepted_spy{dialog_.get(), &QDialog::accepted};
+
+    dialog_->accept();
+
+    QCOMPARE(accepted_spy.count(), 1);
+}
+
+void AccountDialogTest::multiple_validation_errors_test() {
+    // Leave the account name empty.
+
+    auto* first = add_credential_row();
+    QVERIFY(first);
+
+    auto* second = add_credential_row();
+    QVERIFY(second);
+
+    auto* name_error = dialog_->findChild<QLabel*>("accountNameErrorLabel");
+
+    auto* first_error = first->findChild<QLabel*>("credentialErrorLabel");
+
+    auto* second_error = second->findChild<QLabel*>("credentialErrorLabel");
+
+    QVERIFY(name_error);
+    QVERIFY(first_error);
+    QVERIFY(second_error);
+
+    // Submit with multiple invalid inputs.
+    dialog_->accept();
+
+    // Every invalid input should receive validation feedback.
+    QVERIFY(!name_error->isHidden());
+    QVERIFY(!first_error->isHidden());
+    QVERIFY(!second_error->isHidden());
+
+    // Correct the account name.
+    name_line_edit_->setText("Gmail");
+
+    // Only the corrected error should disappear.
+    QVERIFY(name_error->isHidden());
+    QVERIFY(!first_error->isHidden());
+    QVERIFY(!second_error->isHidden());
+}
+
+void AccountDialogTest::new_credential_does_not_display_error_test() {
+    name_line_edit_->setText("Gmail");
+
+    auto* first = add_credential_row();
+
+    QVERIFY(first);
+
+    auto* first_error = first->findChild<QLabel*>("credentialErrorLabel");
+
+    QVERIFY(first_error);
+
+    // Trigger validation for the existing credential.
+    dialog_->accept();
+
+    QVERIFY(!first_error->isHidden());
+
+    // Add another credential after the failed submission.
+    auto* second = add_credential_row();
+
+    QVERIFY(second);
+
+    auto* second_error = second->findChild<QLabel*>("credentialErrorLabel");
+
+    QVERIFY(second_error);
+
+    // Existing errors remain, but fresh input is not yet validated
+    // visibly.
+    QVERIFY(!first_error->isHidden());
+    QVERIFY(second_error->isHidden());
+    QVERIFY(second_error->text().isEmpty());
+}
+
+void AccountDialogTest::secret_qa_question_error_test() {
+    name_line_edit_->setText("Gmail");
+
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+    QVERIFY(select_credential_type(row, core::CredentialType::SecretQA));
+
+    auto* answer_line_edit = row->findChild<QLineEdit*>("credentialAnswerLineEdit");
+
+    auto* error_label = row->findChild<QLabel*>("credentialErrorLabel");
+
+    QVERIFY(answer_line_edit);
+    QVERIFY(error_label);
+
+    // Supply an answer without a corresponding question.
+    answer_line_edit->setText("Blue");
+
+    dialog_->accept();
+
+    QVERIFY(!error_label->isHidden());
+
+    QCOMPARE(error_label->text(), QString{"Enter a security question."});
+
+    QVERIFY(dialog_->result() != QDialog::Accepted);
+}
+
+void AccountDialogTest::secret_qa_answer_error_test() {
+    name_line_edit_->setText("Gmail");
+
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+    QVERIFY(select_credential_type(row, core::CredentialType::SecretQA));
+
+    auto* question_line_edit = row->findChild<QLineEdit*>("credentialValueLineEdit");
+
+    auto* answer_line_edit = row->findChild<QLineEdit*>("credentialAnswerLineEdit");
+
+    auto* error_label = row->findChild<QLabel*>("credentialErrorLabel");
+
+    QVERIFY(question_line_edit);
+    QVERIFY(answer_line_edit);
+    QVERIFY(error_label);
+
+    // Supply a question without an answer.
+    question_line_edit->setText("Favourite colour?");
+
+    dialog_->accept();
+
+    QVERIFY(!error_label->isHidden());
+
+    QCOMPARE(error_label->text(), QString{"Enter an answer to the security question."});
+
+    QVERIFY(dialog_->result() != QDialog::Accepted);
+
+    // Complete the security question credential.
+    answer_line_edit->setText("Blue");
+
+    QVERIFY(error_label->isHidden());
+    QVERIFY(error_label->text().isEmpty());
+}
+
+// VALIDATION FOCUS
+void AccountDialogTest::invalid_account_name_receives_focus_test() {
+    dialog_->show();
+
+    // Move focus away from the account name.
+    add_credential_button_->setFocus();
+
+    // Submit without a valid account name.
+    dialog_->accept();
+
+    // Focus should return to the invalid input.
+    QCOMPARE(dialog_->focusWidget(), static_cast<QWidget*>(name_line_edit_));
+}
+
+void AccountDialogTest::first_invalid_credential_receives_focus_test() {
+    dialog_->show();
+
+    name_line_edit_->setText("Gmail");
+
+    auto* first = add_credential_row();
+    QVERIFY(first);
+
+    auto* second = add_credential_row();
+    QVERIFY(second);
+
+    auto* first_value = first->findChild<QLineEdit*>("credentialValueLineEdit");
+
+    QVERIFY(first_value);
+
+    // Both credentials are incomplete.
+    dialog_->accept();
+
+    // Focus should move to the first invalid credential.
+    QCOMPARE(dialog_->focusWidget(), static_cast<QWidget*>(first_value));
+}
+
+void AccountDialogTest::invalid_secret_qa_answer_receives_focus_test() {
+    dialog_->show();
+
     name_line_edit_->setText("Gmail");
 
     auto* row = add_credential_row();
@@ -553,43 +1104,13 @@ void AccountDialogTest::accept_button_incomplete_secret_qa_test() {
     QVERIFY(question_line_edit);
     QVERIFY(answer_line_edit);
 
-    // A security question without an answer is incomplete.
+    // Only the security answer is missing.
     question_line_edit->setText("Favourite colour?");
 
-    QVERIFY(!accept_button_->isEnabled());
+    dialog_->accept();
 
-    // Both fields must contain valid input.
-    answer_line_edit->setText("Blue");
-
-    QVERIFY(accept_button_->isEnabled());
-
-    // Removing the question should make the credential invalid again.
-    question_line_edit->clear();
-
-    QVERIFY(!accept_button_->isEnabled());
-}
-
-void AccountDialogTest::accept_button_invalid_credential_removed_test() {
-    name_line_edit_->setText("Gmail");
-
-    QVERIFY(accept_button_->isEnabled());
-
-    // Adding an empty credential makes the dialog invalid.
-    auto* row = add_credential_row();
-
-    QVERIFY(row);
-    QVERIFY(!accept_button_->isEnabled());
-
-    auto* remove_button = row->findChild<QPushButton*>("removeCredentialButton");
-
-    QVERIFY(remove_button);
-
-    // Remove the invalid credential.
-    remove_button->click();
-
-    // The dialog should become valid because credentials are optional.
-    QVERIFY(dialog_->credentials().empty());
-    QVERIFY(accept_button_->isEnabled());
+    // Focus should move directly to the missing answer.
+    QCOMPARE(dialog_->focusWidget(), static_cast<QWidget*>(answer_line_edit));
 }
 
 // DIALOG ACCEPTANCE

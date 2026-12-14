@@ -3,14 +3,17 @@
 #include "Credential.h"
 #include "CredentialType.h"
 
+#include <QAction>
 #include <QDialog>
 #include <QString>
-
 #include <memory>
 #include <vector>
 
+class QAction;
 class QComboBox;
+class QLabel;
 class QLineEdit;
+class QPushButton;
 
 namespace Ui {
 class AccountDialog;
@@ -67,6 +70,9 @@ private:
         QComboBox* type_combo_box;
         QLineEdit* value_line_edit;
         QLineEdit* answer_line_edit;
+        QAction* visibility_action;
+        QAction* answer_visibility_action;
+        QLabel* error_label;
     };
 
     /**
@@ -90,18 +96,36 @@ private:
     void configure_credential_row(const CredentialRow& row);
 
     /**
-     * Determines whether the dialog contains valid input.
+     * Validates the current account information and updates
+     * the associated validation error labels.
      *
-     * @return True if the account name is non-empty
-     *         and all supplied credentials are valid.
+     * @param show_all_errors Whether to display all validation
+     *                        errors or only update existing ones.
+     *
+     * @return The first invalid input field, or nullptr
+     *         if all supplied information is valid.
      */
-    bool can_accept() const;
+    QLineEdit* validate_inputs(bool show_all_errors);
 
     /**
-     * Updates whether the confirmation button is enabled
-     * based on the current dialog input.
+     * Updates validation errors that have already been displayed.
+     *
+     * Does not display new errors or change keyboard focus
+     * while the user is entering information.
      */
-    void update_accept_button();
+    void refresh_validation_errors();
+
+    /**
+     * Creates a visibility action for a sensitive input field.
+     *
+     * The action allows the user to toggle between masked
+     * and visible text.
+     *
+     * @param line_edit The input field controlled by the action.
+     * @param object_name The object name assigned to the action.
+     * @return The visibility action managed by the input field.
+     */
+    QAction* create_visibility_action(QLineEdit* line_edit, const QString& object_name);
 
     std::unique_ptr<Ui::AccountDialog> ui_;
 
