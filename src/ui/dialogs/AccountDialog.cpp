@@ -5,11 +5,14 @@
 #include "ui_AccountDialog.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QComboBox>
+#include <QDebug>
 #include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QIcon>
 #include <QKeySequence>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -61,6 +64,13 @@ AccountDialog::AccountDialog(QWidget* parent) :
 
     // Begin with the account name input focused.
     ui_->accountNameLineEdit->setFocus();
+
+    // DEBUG: Display changes to keyboard focus.
+    connect(qApp, &QApplication::focusChanged, this, [](QWidget*, QWidget* current) {
+        if (current) {
+            qDebug() << "Focused widget:" << current->objectName();
+        }
+    });
 }
 
 AccountDialog::~AccountDialog() = default;
@@ -162,6 +172,17 @@ void AccountDialog::add_credential_row() {
 
     // Attach visibility functionality to the security answer.
     auto* answer_visibility_action = create_visibility_action(answer_line_edit, "credentialAnswerVisibilityAction");
+
+    // Create a label for displaying credential validation errors.
+    auto* error_label = new QLabel(container);
+    error_label->setObjectName("credentialErrorLabel");
+    error_label->setTextFormat(Qt::PlainText);
+    error_label->setWordWrap(true);
+    error_label->setStyleSheet("color: #d96b6b;");
+
+    // Hide validation feedback until submission is attempted.
+    error_label->hide();
+
     // Create a compact button for removing this credential.
     auto* remove_button = new QPushButton(container);
     remove_button->setObjectName("removeCredentialButton");
@@ -181,8 +202,21 @@ void AccountDialog::add_credential_row() {
     remove_button->setToolTip("Remove credential");
     remove_button->setAccessibleName("Remove credential");
 
-    // Allow Enter to activate the remove button when it has focus.
+    // Allow the remove button to receive keyboard focus.
+    remove_button->setFocusPolicy(Qt::StrongFocus);
     remove_button->setAutoDefault(true);
+
+    // Explicitly handle Enter and Return when the remove button has focus.
+    auto* remove_shortcut = new QShortcut(remove_button);
+
+    remove_shortcut->setKeys({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
+
+    // Restrict the shortcut to this particular remove button.
+    remove_shortcut->setContext(Qt::WidgetShortcut);
+    remove_shortcut->setAutoRepeat(false);
+
+    // Perform the same action as clicking the remove button.
+    connect(remove_shortcut, &QShortcut::activated, remove_button, &QPushButton::click);
 
     // Arrange the credential type, value and remove button on one row.
     layout->addWidget(type_combo_box, 0, 0);
@@ -191,6 +225,9 @@ void AccountDialog::add_credential_row() {
 
     // Security question answers appear below the primary value field.
     layout->addWidget(answer_line_edit, 1, 1);
+
+    // Display validation feedback beneath the credential input fields.
+    layout->addWidget(error_label, 2, 1);
 
     // Group the related widgets and actions into a credential row.
     const CredentialRow row{container,         type_combo_box,           value_line_edit, answer_line_edit,
@@ -291,7 +328,7 @@ void AccountDialog::configure_credential_row(const CredentialRow& row) {
         action->setChecked(false);
         action->setIcon(QIcon::fromTheme("view-visible"));
         action->setText("Show credential");
-        action->setToolTip("Show credential");
+        action->setToolTip("Show credential (Ctrl+Shift+V)");
         action->setVisible(false);
     }
 
