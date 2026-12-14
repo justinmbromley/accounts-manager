@@ -6,8 +6,10 @@
 #include "AccountSummary.h"
 #include "ui_MainWindow.h"
 
+#include <QKeySequence>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QShortcut>
 
 #include <exception>
 #include <utility>
@@ -20,6 +22,7 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     ui_(std::make_unique<Ui::MainWindow>()),
     service_(service) {
 
+    // Initialise the widgets defined in MainWindow.ui.
     ui_->setupUi(this);
 
     // Set the initial splitter proportions.
@@ -35,6 +38,21 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
 
     // Open the account creation dialog when the button is clicked.
     connect(ui_->addAccountButton, &QPushButton::clicked, this, &MainWindow::add_account);
+
+    // Allow Enter and Return to activate the Add account button
+    // when it has keyboard focus.
+    auto* add_account_shortcut = new QShortcut(ui_->addAccountButton);
+
+    add_account_shortcut->setKeys({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
+
+    // Restrict the shortcut to when the button has keyboard focus.
+    add_account_shortcut->setContext(Qt::WidgetShortcut);
+
+    // Prevent repeated activation when the key is held down.
+    add_account_shortcut->setAutoRepeat(false);
+
+    // Activate the button when the keyboard shortcut is triggered.
+    connect(add_account_shortcut, &QShortcut::activated, ui_->addAccountButton, &QPushButton::click);
 
     // Populate the account list with existing accounts.
     refresh_accounts();
