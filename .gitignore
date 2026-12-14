@@ -27,5 +27,8 @@ CTestTestfile.cmake
 *.swo
 build-coverage/
 
-# Database
-accounts.db
+# SQLite databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
