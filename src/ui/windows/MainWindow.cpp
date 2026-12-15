@@ -182,6 +182,9 @@ void MainWindow::refresh_accounts() {
 }
 
 void MainWindow::display_account(const core::Account& account) {
+    // Remove credentials belonging to the previously selected account.
+    clear_credentials();
+
     // Store the unique identity of the selected account.
     selected_account_id_ = account.id();
 
@@ -190,11 +193,32 @@ void MainWindow::display_account(const core::Account& account) {
 
     // Display the selected account's name in the details panel.
     ui_->accountNameLabel->setText(account.name());
+
+    // Display an empty state if the account has no credentials.
+    if (account.credentials().empty()) {
+        auto* label = new QLabel("No credentials associated with this account.", ui_->scrollAreaWidgetContents);
+
+        label->setObjectName("emptyCredentialsLabel");
+
+        credentials_layout_->addWidget(label);
+
+        return;
+    }
+
+    // Create a read-only widget for each credential.
+    for (const auto& credential : account.credentials()) {
+        auto* widget = new CredentialWidget(credential, ui_->scrollAreaWidgetContents);
+
+        credentials_layout_->addWidget(widget);
+    }
 }
 
 void MainWindow::clear_account_details() {
     // Reset the identity of the currently selected account.
     selected_account_id_.reset();
+
+    // Remove all previously displayed credentials.
+    clear_credentials();
 
     // Restore the default account details heading.
     ui_->accountNameLabel->setText("No account selected");
@@ -205,7 +229,14 @@ void MainWindow::clear_account_details() {
 }
 
 void MainWindow::clear_credentials() {
-    // TODO: Remove all credential widgets from the details panel.
+    // Remove every item from the credentials layout.
+    while (auto* item = credentials_layout_->takeAt(0)) {
+        // Destroy the widget and its child widgets.
+        delete item->widget();
+
+        // Destroy the layout item itself.
+        delete item;
+    }
 }
 
 } // namespace ui
