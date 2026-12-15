@@ -1,14 +1,15 @@
 #pragma once
 
 #include "AccountListModel.h"
-
+#include "ids/EntityIds.h"
 #include <QMainWindow>
-
 #include <memory>
+#include <optional>
 
 namespace core {
+class Account;
 class AccountService;
-}
+} // namespace core
 
 namespace Ui {
 class MainWindow;
@@ -58,6 +59,9 @@ private:
      * @param account The account to display.
      */
     void display_account(const core::Account& account);
+
+    // Unique identifier of the currently selected account, if any.
+    std::optional<core::AccountId> selected_account_id_;
 
     /**
      * Clears the account details panel and disables
