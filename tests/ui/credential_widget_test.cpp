@@ -163,19 +163,20 @@ void CredentialWidgetTest::secret_qa_answer_is_masked_test() {
 
 // INVALID CREDENTIALS
 void CredentialWidgetTest::invalid_credential_test() {
-    // Supply a string instead of the expected SecretQA value.
-    const core::Credential credential{core::CredentialType::SecretQA, QString{"invalid credential value"}};
+    // Supply a value that does not match the credential type.
+    const core::Credential credential{core::CredentialType::SecretQA, "invalid credential value"};
 
     ui::CredentialWidget widget{credential};
 
-    // Invalid credentials should not expose any credential values.
+    // Invalid credentials should not produce credential fields.
     QVERIFY(widget.findChildren<QLineEdit*>().isEmpty());
 
-    // Retrieve the fallback error message.
+    // Retrieve the invalid credential message.
     const auto* label = widget.findChild<QLabel*>("invalidCredentialLabel");
 
     QVERIFY(label);
 
+    // Verify that an appropriate fallback message is displayed.
     QCOMPARE(label->text(), QString{"Invalid credential"});
 }
 
