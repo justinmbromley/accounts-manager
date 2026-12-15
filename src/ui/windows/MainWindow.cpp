@@ -117,4 +117,10 @@ void MainWindow::refresh_accounts() {
     account_list_model_->set_accounts(std::move(summaries));
 }
 
+void on_account_selected(const QModelIndex& index) {}
+
+void display_account(const core::Account& account) {}
+
+void clear_account_details() {}
+
 } // namespace ui

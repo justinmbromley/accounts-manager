@@ -82,17 +82,12 @@ const core::AccountSummary* AccountListModel::account_at(const QModelIndex& inde
         return nullptr;
     }
 
-    // A list model contains only one column.
-    if (index.column() != 0) {
+    // Verify that the requested row and column exist within the model.
+    if (!hasIndex(index.row(), index.column())) {
         return nullptr;
     }
 
-    // Ensure the requested row is within the bounds of the model.
-    if (index.row() < 0 || index.row() >= rowCount()) {
-        return nullptr;
-    }
-
-    // Return the account summary without copying it.
+    // Return a non-owning pointer to the account summary.
     return &accounts_[index.row()];
 }
 

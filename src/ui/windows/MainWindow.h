@@ -41,6 +41,30 @@ private:
      */
     void refresh_accounts();
 
+    /**
+     * Handles changes to the currently selected account.
+     *
+     * Retrieves the selected account through AccountService
+     * and updates the account details panel.
+     *
+     * @param index The currently selected model index.
+     */
+    void on_account_selected(const QModelIndex& index);
+
+    /**
+     * Displays the account name and associated credentials
+     * in the account details panel.
+     *
+     * @param account The account to display.
+     */
+    void display_account(const core::Account& account);
+
+    /**
+     * Clears the account details panel and disables
+     * account-specific actions.
+     */
+    void clear_account_details();
+
     // Model providing account summaries to the account list view.
     AccountListModel* account_list_model_ = nullptr;
 
