@@ -1,21 +1,14 @@
-#include "CredentialWidget.h"
-
 #include "Credential.h"
 #include "CredentialType.h"
+#include "CredentialWidget.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
-#include <QFormLayout>
-#include <QHBoxLayout>
-#include <QIcon>
-#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
-#include <QShortcut>
 #include <QToolButton>
-
-#include <variant>
+#include <QtTest>
 
 class CredentialWidgetTest : public QObject {
     Q_OBJECT
