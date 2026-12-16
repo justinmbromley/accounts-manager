@@ -1,13 +1,21 @@
-#include "Credential.h"
-#include "CredentialType.h"
 #include "CredentialWidget.h"
 
+#include "Credential.h"
+#include "CredentialType.h"
+
+#include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QShortcut>
 #include <QToolButton>
-#include <QtTest>
+
+#include <variant>
 
 class CredentialWidgetTest : public QObject {
     Q_OBJECT
@@ -30,8 +38,8 @@ private slots:
     void invalid_credential_test();
 
     // Credential visibility
-    void sensitive_credential_has_visibility_button_test();
-    void non_sensitive_credential_has_no_visibility_button_test();
+    void sensitive_credential_has_visibility_action_test();
+    void non_sensitive_credential_has_no_visibility_action_test();
     void visibility_toggle_reveals_credential_test();
     void visibility_toggle_hides_credential_test();
 
@@ -199,37 +207,50 @@ void CredentialWidgetTest::invalid_credential_test() {
 }
 
 // CREDENTIAL VISIBILITY
-
-void CredentialWidgetTest::sensitive_credential_has_visibility_button_test() {
+void CredentialWidgetTest::sensitive_credential_has_visibility_action_test() {
     const core::Credential credential{core::CredentialType::Password, QString{"examplePassword"}};
 
     ui::CredentialWidget widget{credential};
 
-    // Retrieve the credential visibility button.
-    const auto* button = widget.findChild<QToolButton*>("credentialVisibilityButton");
+    // Retrieve the sensitive credential field.
+    const auto* field = widget.findChild<QLineEdit*>("credentialValueLineEdit");
 
-    QVERIFY(button);
+    QVERIFY(field);
 
-    // Sensitive credentials must provide an enabled visibility control.
-    QVERIFY(button->isEnabled());
-    QVERIFY(!button->isHidden());
+    // Retrieve the visibility action belonging to the field.
+    auto* action = field->findChild<QAction*>("credentialVisibilityAction");
 
-    // The button should represent a toggleable visibility state.
-    QVERIFY(button->isCheckable());
+    QVERIFY(action);
+
+    // Verify that the action is attached to the credential field.
+    QVERIFY(field->actions().contains(action));
+
+    // Sensitive credentials must provide an enabled visibility action.
+    QVERIFY(action->isEnabled());
+    QVERIFY(action->isVisible());
+
+    // The action should represent a toggleable visibility state.
+    QVERIFY(action->isCheckable());
 
     // Sensitive credentials should not initially be revealed.
-    QVERIFY(!button->isChecked());
+    QVERIFY(!action->isChecked());
 }
 
-void CredentialWidgetTest::non_sensitive_credential_has_no_visibility_button_test() {
+void CredentialWidgetTest::non_sensitive_credential_has_no_visibility_action_test() {
     const core::Credential credential{core::CredentialType::Email, QString{"user@example.com"}};
 
     ui::CredentialWidget widget{credential};
 
-    const auto* button = widget.findChild<QToolButton*>("credentialVisibilityButton");
+    // Retrieve the ordinary credential field.
+    const auto* field = widget.findChild<QLineEdit*>("credentialValueLineEdit");
 
-    // Non-sensitive credentials should not expose a visibility control.
-    QVERIFY(!button || button->isHidden());
+    QVERIFY(field);
+
+    // Retrieve the visibility action, if one exists.
+    const auto* action = field->findChild<QAction*>("credentialVisibilityAction");
+
+    // Non-sensitive credentials should not expose a visibility action.
+    QVERIFY(!action || !action->isVisible());
 }
 
 void CredentialWidgetTest::visibility_toggle_reveals_credential_test() {
@@ -239,22 +260,24 @@ void CredentialWidgetTest::visibility_toggle_reveals_credential_test() {
 
     const auto* field = widget.findChild<QLineEdit*>("credentialValueLineEdit");
 
-    auto* button = widget.findChild<QToolButton*>("credentialVisibilityButton");
-
     QVERIFY(field);
-    QVERIFY(button);
+
+    auto* action = field->findChild<QAction*>("credentialVisibilityAction");
+
+    QVERIFY(action);
 
     // Verify that the password is initially masked.
     QCOMPARE(field->echoMode(), QLineEdit::Password);
 
-    // Activate the visibility button.
-    button->click();
+    // Activate the visibility action.
+    action->trigger();
 
     // Verify that the underlying password is now displayed.
     QCOMPARE(field->echoMode(), QLineEdit::Normal);
     QCOMPARE(field->displayText(), QString{"examplePassword"});
 
-    QVERIFY(button->isChecked());
+    // The action should reflect the revealed state.
+    QVERIFY(action->isChecked());
 
     // Revealing a credential must not make it editable.
     QVERIFY(field->isReadOnly());
@@ -267,24 +290,25 @@ void CredentialWidgetTest::visibility_toggle_hides_credential_test() {
 
     const auto* field = widget.findChild<QLineEdit*>("credentialValueLineEdit");
 
-    auto* button = widget.findChild<QToolButton*>("credentialVisibilityButton");
-
     QVERIFY(field);
-    QVERIFY(button);
+
+    auto* action = field->findChild<QAction*>("credentialVisibilityAction");
+
+    QVERIFY(action);
 
     // Reveal the password.
-    button->click();
+    action->trigger();
 
     QCOMPARE(field->echoMode(), QLineEdit::Normal);
 
     // Hide the password again.
-    button->click();
+    action->trigger();
 
     // Verify that masking has been restored.
     QCOMPARE(field->echoMode(), QLineEdit::Password);
 
     QVERIFY(field->displayText() != field->text());
-    QVERIFY(!button->isChecked());
+    QVERIFY(!action->isChecked());
 
     // The underlying credential must remain unchanged.
     QCOMPARE(field->text(), QString{"examplePassword"});
@@ -348,12 +372,12 @@ void CredentialWidgetTest::copy_masked_credential_test() {
 }
 
 // SECURITY QUESTION AND ANSWER CONTROLS
-
 void CredentialWidgetTest::secret_qa_visibility_test() {
     const core::Credential credential{core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"}};
 
     ui::CredentialWidget widget{credential};
 
+    // Retrieve the question and answer fields.
     const auto* question_field = widget.findChild<QLineEdit*>("credentialQuestionLineEdit");
 
     const auto* answer_field = widget.findChild<QLineEdit*>("credentialAnswerLineEdit");
@@ -361,24 +385,28 @@ void CredentialWidgetTest::secret_qa_visibility_test() {
     QVERIFY(question_field);
     QVERIFY(answer_field);
 
-    // Retrieve the visibility control associated with each field.
-    const auto* question_button = question_field->parentWidget()->findChild<QToolButton*>("credentialVisibilityButton");
+    // Retrieve the visibility action associated with each field.
+    const auto* question_action = question_field->findChild<QAction*>("credentialVisibilityAction");
 
-    auto* answer_button = answer_field->parentWidget()->findChild<QToolButton*>("credentialVisibilityButton");
+    auto* answer_action = answer_field->findChild<QAction*>("credentialVisibilityAction");
 
-    // The question should not have a visible visibility control.
-    QVERIFY(!question_button || question_button->isHidden());
+    // The question should not expose a visibility action.
+    QVERIFY(!question_action || !question_action->isVisible());
 
-    // The sensitive answer should provide a visibility control.
-    QVERIFY(answer_button);
-    QVERIFY(!answer_button->isHidden());
+    // The sensitive answer must provide a visibility action.
+    QVERIFY(answer_action);
+    QVERIFY(answer_action->isEnabled());
+    QVERIFY(answer_action->isVisible());
+
+    // Verify that the action belongs to the answer field.
+    QVERIFY(answer_field->actions().contains(answer_action));
 
     // Verify the initial visibility of both fields.
     QCOMPARE(question_field->echoMode(), QLineEdit::Normal);
     QCOMPARE(answer_field->echoMode(), QLineEdit::Password);
 
     // Reveal the answer.
-    answer_button->click();
+    answer_action->trigger();
 
     QCOMPARE(answer_field->echoMode(), QLineEdit::Normal);
     QCOMPARE(answer_field->displayText(), QString{"Blue"});
@@ -388,7 +416,7 @@ void CredentialWidgetTest::secret_qa_visibility_test() {
     QCOMPARE(question_field->text(), QString{"Favourite colour?"});
 
     // Hide the answer again.
-    answer_button->click();
+    answer_action->trigger();
 
     QCOMPARE(answer_field->echoMode(), QLineEdit::Password);
     QCOMPARE(question_field->echoMode(), QLineEdit::Normal);
