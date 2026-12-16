@@ -1,11 +1,17 @@
 #include "CredentialWidget.h"
-
 #include "Credential.h"
 #include "CredentialType.h"
 
+#include <QApplication>
+#include <QClipboard>
 #include <QFormLayout>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QShortcut>
+#include <QToolButton>
 
 #include <variant>
 
