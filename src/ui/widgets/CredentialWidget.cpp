@@ -14,8 +14,24 @@ namespace ui {
 CredentialWidget::CredentialWidget(const core::Credential& credential, QWidget* parent) :
     QWidget(parent) {
 
-    // Create the layout for displaying credential labels and values.
+    // Configure the credential layout.
     auto* layout = new QFormLayout(this);
+
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setHorizontalSpacing(12);
+    layout->setVerticalSpacing(8);
+    layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+
+    // Construct consistently sized credential labels.
+    const auto create_label = [this](const QString& text) {
+        auto* label = new QLabel(text, this);
+
+        label->setFixedWidth(140);
+        label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        label->setWordWrap(true);
+
+        return label;
+    };
 
     // Construct a read-only credential field with the appropriate visibility.
     const auto create_field = [this](const QString& value, const QString& object_name, bool sensitive) {
@@ -44,12 +60,9 @@ CredentialWidget::CredentialWidget(const core::Credential& credential, QWidget* 
             return;
         }
 
-        // Display the security question as ordinary text.
-        layout->addRow("Security question", create_field(secret_qa->question, "credentialQuestionLineEdit", false));
-
-        // Mask the security answer by default.
-        layout->addRow("Answer", create_field(secret_qa->answer, "credentialAnswerLineEdit", true));
-
+        layout->addRow(create_label("Security question"),
+                       create_field(secret_qa->question, "credentialQuestionLineEdit", false));
+        layout->addRow(create_label("Answer"), create_field(secret_qa->answer, "credentialAnswerLineEdit", true));
         return;
     }
 
@@ -110,7 +123,7 @@ CredentialWidget::CredentialWidget(const core::Credential& credential, QWidget* 
     }
 
     // Display the credential using a read-only field.
-    layout->addRow(label, create_field(*value, "credentialValueLineEdit", sensitive));
+    layout->addRow(create_label(label), create_field(*value, "credentialValueLineEdit", sensitive));
 }
 
 } // namespace ui
