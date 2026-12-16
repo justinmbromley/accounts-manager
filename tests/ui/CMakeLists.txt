@@ -48,3 +48,21 @@ add_test(
     NAME test_account_main_window
     COMMAND test_account_main_window
 )
+
+# Credential widget tests
+qt_add_executable(test_credential_widget
+    credential_widget_test.cpp
+)
+
+target_link_libraries(test_credential_widget
+    PRIVATE
+        Qt6::Test
+        Qt6::Widgets
+        accounts_ui
+        accounts_core
+)
+
+add_test(
+    NAME test_credential_widget
+    COMMAND test_credential_widget
+)

@@ -10,6 +10,9 @@ add_library(accounts_ui STATIC
     dialogs/AccountDialog.cpp
     dialogs/AccountDialog.h
     dialogs/AccountDialog.ui
+
+    widgets/CredentialWidget.h
+    widgets/CredentialWidget.cpp
 )
 
 set_target_properties(accounts_ui PROPERTIES
@@ -18,10 +21,12 @@ set_target_properties(accounts_ui PROPERTIES
 )
 
 # Makes UI headers accessible to targets linking the UI library
-target_include_directories(accounts_ui PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/windows
-    ${CMAKE_CURRENT_SOURCE_DIR}/model
-    ${CMAKE_CURRENT_SOURCE_DIR}/dialogs
+target_include_directories(accounts_ui
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/dialogs
+        ${CMAKE_CURRENT_SOURCE_DIR}/model
+        ${CMAKE_CURRENT_SOURCE_DIR}/windows
+        ${CMAKE_CURRENT_SOURCE_DIR}/widgets
 )
 
 # UI dependencies

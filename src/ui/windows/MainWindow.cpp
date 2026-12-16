@@ -1,15 +1,21 @@
 #include "MainWindow.h"
 
+#include "Account.h"
 #include "AccountDialog.h"
 #include "AccountListModel.h"
 #include "AccountService.h"
 #include "AccountSummary.h"
+#include "CredentialWidget.h"
 #include "ui_MainWindow.h"
 
+#include <QAbstractItemView>
+#include <QItemSelectionModel>
 #include <QKeySequence>
+#include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QShortcut>
+#include <QVBoxLayout>
 
 #include <exception>
 #include <utility>
@@ -25,6 +31,12 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     // Initialise the widgets defined in MainWindow.ui.
     ui_->setupUi(this);
 
+    // Create the layout for dynamically displaying account credentials.
+    credentials_layout_ = new QVBoxLayout(ui_->scrollAreaWidgetContents);
+
+    // Keep credential widgets aligned towards the top of the scroll area.
+    credentials_layout_->setAlignment(Qt::AlignTop);
+
     // Set the initial splitter proportions.
     ui_->mainSplitter->setSizes({330, 660});
 
@@ -32,10 +44,28 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     account_list_model_ = new AccountListModel(this);
     ui_->accountListView->setModel(account_list_model_);
 
-    // Disable actions until an account is selected.
-    ui_->editAccountButton->setEnabled(false);
-    ui_->deleteAccountButton->setEnabled(false);
+    // Restrict the account list to a single selected account.
+    ui_->accountListView->setSelectionMode(QAbstractItemView::SingleSelection);
 
+    // Initialise the account details panel to its unselected state.
+    clear_account_details();
+
+    // ACCOUNT SELECTION
+    // Retrieve the selection model associated with the account list.
+    auto* selection_model = ui_->accountListView->selectionModel();
+
+    // Respond whenever the selected account changes.
+    connect(selection_model, &QItemSelectionModel::selectionChanged, this, [this, selection_model]() {
+        const auto indices = selection_model->selectedIndexes();
+
+        // Pass an invalid index if no account is selected.
+        on_account_selected(indices.isEmpty() ? QModelIndex{} : indices.front());
+    });
+
+    // Clear outdated account details whenever the model is reset.
+    connect(account_list_model_, &QAbstractItemModel::modelReset, this, &MainWindow::clear_account_details);
+
+    // ACCOUNT CREATION
     // Open the account creation dialog when the button is clicked.
     connect(ui_->addAccountButton, &QPushButton::clicked, this, &MainWindow::add_account);
 
@@ -99,6 +129,40 @@ void MainWindow::add_account() {
     }
 }
 
+// ACCOUNT SELECTION
+void MainWindow::on_account_selected(const QModelIndex& index) {
+    // Retrieve the unique identifier of the selected account.
+    const auto account_id = account_list_model_->account_id_at(index);
+
+    // Clear the details if the index does not reference a valid account.
+    if (!account_id.has_value()) {
+        clear_account_details();
+        return;
+    }
+
+    try {
+        // Retrieve the complete account through the service.
+        const auto account = service_.find_account_by_id(account_id.value());
+
+        // The selected account may no longer exist in the repository.
+        if (!account.has_value()) {
+            clear_account_details();
+            return;
+        }
+
+        // Display the retrieved account in the details panel.
+        display_account(account.value());
+
+    } catch (const std::exception&) {
+        // Prevent outdated account information from remaining visible.
+        clear_account_details();
+
+        // Report unexpected account retrieval failures.
+        QMessageBox::critical(this, "Account retrieval failed",
+                              "An unexpected error occurred while retrieving the account.");
+    }
+}
+
 // ACCOUNT LIST MANAGEMENT
 
 void MainWindow::refresh_accounts() {
@@ -117,10 +181,62 @@ void MainWindow::refresh_accounts() {
     account_list_model_->set_accounts(std::move(summaries));
 }
 
-void on_account_selected(const QModelIndex& index) {}
+void MainWindow::display_account(const core::Account& account) {
+    // Remove credentials belonging to the previously selected account.
+    clear_credentials();
 
-void display_account(const core::Account& account) {}
+    // Store the unique identity of the selected account.
+    selected_account_id_ = account.id();
 
-void clear_account_details() {}
+    // Ensure user-provided account names are interpreted as plain text.
+    ui_->accountNameLabel->setTextFormat(Qt::PlainText);
+
+    // Display the selected account's name in the details panel.
+    ui_->accountNameLabel->setText(account.name());
+
+    // Display an empty state if the account has no credentials.
+    if (account.credentials().empty()) {
+        auto* label = new QLabel("No credentials associated with this account.", ui_->scrollAreaWidgetContents);
+
+        label->setObjectName("emptyCredentialsLabel");
+
+        credentials_layout_->addWidget(label);
+
+        return;
+    }
+
+    // Create a read-only widget for each credential.
+    for (const auto& credential : account.credentials()) {
+        auto* widget = new CredentialWidget(credential, ui_->scrollAreaWidgetContents);
+
+        credentials_layout_->addWidget(widget);
+    }
+}
+
+void MainWindow::clear_account_details() {
+    // Reset the identity of the currently selected account.
+    selected_account_id_.reset();
+
+    // Remove all previously displayed credentials.
+    clear_credentials();
+
+    // Restore the default account details heading.
+    ui_->accountNameLabel->setText("No account selected");
+
+    // Disable actions that require a selected account.
+    ui_->editAccountButton->setEnabled(false);
+    ui_->deleteAccountButton->setEnabled(false);
+}
+
+void MainWindow::clear_credentials() {
+    // Remove every item from the credentials layout.
+    while (auto* item = credentials_layout_->takeAt(0)) {
+        // Destroy the widget and its child widgets.
+        delete item->widget();
+
+        // Destroy the layout item itself.
+        delete item;
+    }
+}
 
 } // namespace ui
