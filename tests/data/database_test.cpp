@@ -1,4 +1,3 @@
-
 #include "Database.h"
 
 #include <QFile>
@@ -35,6 +34,10 @@ private slots:
     void initialise_schema_transaction_fail_test();
     void initialise_schema_accounts_creation_fail_test();
     void initialise_schema_credentials_creation_fail_test();
+
+    void initialise_schema_credential_position_negative_test();
+    void initialise_schema_credential_position_unique_test();
+    void initialise_schema_credential_position_per_account_test();
 };
 
 // Runs after each test, once the test's local
@@ -73,7 +76,7 @@ void DatabaseTest::initialise_schema_test() {
         credentialColumns.append(query.value(1).toString());
     }
 
-    QCOMPARE(credentialColumns, QStringList({"id", "account_id", "type", "value"}));
+    QCOMPARE(credentialColumns, QStringList({"id", "account_id", "type", "value", "position"}));
 }
 
 // Test that an in-memory database opens successfully.
@@ -197,12 +200,12 @@ void DatabaseTest::initialise_schema_primary_key_test() {
     // Credential primary key must also be unique.
     QVERIFY(query.exec(R"(
         INSERT INTO credentials
-        VALUES ('cred_1', 'acc_1', 'password', 'example')
+        VALUES ('cred_1', 'acc_1', 'password', 'example', 0)
     )"));
 
     QVERIFY(!query.exec(R"(
         INSERT INTO credentials
-        VALUES ('cred_1', 'acc_1', 'oauth', 'example')
+        VALUES ('cred_1', 'acc_1', 'oauth', 'example', 1)
     )"));
 }
 
@@ -239,19 +242,31 @@ void DatabaseTest::initialise_schema_not_null_test() {
     // Credential account_id cannot be NULL.
     QVERIFY(!query.exec(R"(
         INSERT INTO credentials
-        VALUES ('cred_1', NULL, 'password', 'example')
+        VALUES ('cred_1', NULL, 'password', 'example', 0)
     )"));
 
     // Credential type cannot be NULL.
     QVERIFY(!query.exec(R"(
         INSERT INTO credentials
-        VALUES ('cred_1', 'acc_1', NULL, 'example')
+        VALUES ('cred_1', 'acc_1', NULL, 'example', 0)
     )"));
 
     // Credential value cannot be NULL.
     QVERIFY(!query.exec(R"(
         INSERT INTO credentials
-        VALUES ('cred_1', 'acc_1', 'password', NULL)
+        VALUES ('cred_1', 'acc_1', 'password', NULL, 0)
+    )"));
+
+    // Credential position cannot be NULL.
+    QVERIFY(!query.exec(R"(
+        INSERT INTO credentials
+        VALUES ('cred_1', 'acc_1', 'password', 'example', NULL)
+    )"));
+
+    // Verify that a credential with valid fields can be inserted.
+    QVERIFY(query.exec(R"(
+        INSERT INTO credentials
+        VALUES ('cred_1', 'acc_1', 'password', 'example', 0)
     )"));
 }
 
@@ -264,7 +279,7 @@ void DatabaseTest::initialise_schema_foreign_key_test() {
     // Cannot reference an account that does not exist.
     QVERIFY(!query.exec(R"(
         INSERT INTO credentials
-        VALUES ('cred_1', 'missing_account', 'password', 'example')
+        VALUES ('cred_1', 'missing_account', 'password', 'example', 0)
     )"));
 
     // Create the referenced account.
@@ -273,11 +288,11 @@ void DatabaseTest::initialise_schema_foreign_key_test() {
         VALUES ('acc_1', 'Alice', '2026-01-01', '2026-01-01')
     )"));
 
-    // Credential insertion should now succeed.
+    // Credential insertion should succeed now that the account exists.
     QVERIFY(query.exec(R"(
-        INSERT INTO credentials
-        VALUES ('cred_1', 'acc_1', 'password', 'example')
-    )"));
+    INSERT INTO credentials
+    VALUES ('cred_1', 'acc_1', 'password', 'example', 0)
+)"));
 }
 
 void DatabaseTest::initialise_schema_cascade_test() {
@@ -293,12 +308,12 @@ void DatabaseTest::initialise_schema_cascade_test() {
 
     QVERIFY(query.exec(R"(
         INSERT INTO credentials
-        VALUES ('cred_1', 'acc_1', 'password', 'example')
+        VALUES ('cred_1', 'acc_1', 'password', 'example', 0)
     )"));
 
     QVERIFY(query.exec(R"(
         INSERT INTO credentials
-        VALUES ('cred_2', 'acc_1', 'oauth', 'example')
+        VALUES ('cred_2', 'acc_1', 'oauth', 'example', 1)
     )"));
 
     // Deleting the account should delete both credentials.
@@ -415,6 +430,90 @@ void DatabaseTest::initialise_schema_credentials_creation_fail_test() {
 
     // Existing table should remain unaffected.
     QVERIFY(db.tables().contains("existing"));
+}
+
+void DatabaseTest::initialise_schema_credential_position_negative_test() {
+    auto db = data::open_database(":memory:");
+    QVERIFY(data::initialise_schema(db));
+
+    QSqlQuery query(db);
+
+    QVERIFY(query.exec(R"(
+        INSERT INTO accounts
+        VALUES ('acc_1', 'Alice', '2026-01-01', '2026-01-01')
+    )"));
+
+    // Negative credential positions must be rejected.
+    QVERIFY(!query.exec(R"(
+        INSERT INTO credentials
+        VALUES ('cred_1', 'acc_1', 'password', 'example', -1)
+    )"));
+
+    // Position zero must be accepted.
+    QVERIFY(query.exec(R"(
+        INSERT INTO credentials
+        VALUES ('cred_1', 'acc_1', 'password', 'example', 0)
+    )"));
+}
+
+void DatabaseTest::initialise_schema_credential_position_unique_test() {
+    auto db = data::open_database(":memory:");
+    QVERIFY(data::initialise_schema(db));
+
+    QSqlQuery query(db);
+
+    QVERIFY(query.exec(R"(
+        INSERT INTO accounts
+        VALUES ('acc_1', 'Alice', '2026-01-01', '2026-01-01')
+    )"));
+
+    // Insert the first credential.
+    QVERIFY(query.exec(R"(
+        INSERT INTO credentials
+        VALUES ('cred_1', 'acc_1', 'email', 'user@example.com', 0)
+    )"));
+
+    // Another credential cannot occupy the same position.
+    QVERIFY(!query.exec(R"(
+        INSERT INTO credentials
+        VALUES ('cred_2', 'acc_1', 'password', 'example', 0)
+    )"));
+
+    // A different position must be accepted.
+    QVERIFY(query.exec(R"(
+        INSERT INTO credentials
+        VALUES ('cred_2', 'acc_1', 'password', 'example', 1)
+    )"));
+}
+
+void DatabaseTest::initialise_schema_credential_position_per_account_test() {
+    auto db = data::open_database(":memory:");
+    QVERIFY(data::initialise_schema(db));
+
+    QSqlQuery query(db);
+
+    // Create two independent accounts.
+    QVERIFY(query.exec(R"(
+        INSERT INTO accounts
+        VALUES ('acc_1', 'Alice', '2026-01-01', '2026-01-01')
+    )"));
+
+    QVERIFY(query.exec(R"(
+        INSERT INTO accounts
+        VALUES ('acc_2', 'Bob', '2026-01-01', '2026-01-01')
+    )"));
+
+    // Both accounts should be able to have a credential
+    // occupying position zero.
+    QVERIFY(query.exec(R"(
+        INSERT INTO credentials
+        VALUES ('cred_1', 'acc_1', 'password', 'example1', 0)
+    )"));
+
+    QVERIFY(query.exec(R"(
+        INSERT INTO credentials
+        VALUES ('cred_2', 'acc_2', 'password', 'example2', 0)
+    )"));
 }
 
 QTEST_GUILESS_MAIN(DatabaseTest)
