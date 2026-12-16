@@ -130,28 +130,39 @@ std::expected<void, core::CreateAccountError> SqliteAccountRepository::add(const
                 id,
                 account_id,
                 type,
-                value
+                value,
+                position
             )
             VALUES (
                 :id,
                 :account_id,
                 :type,
-                :value
+                :value,
+                :position
             )
         )")) {
             throw std::runtime_error(query.lastError().text().toStdString());
         }
 
-        // Insert every credential belonging to the account.
+        // Track each credential's position within the account.
+        int position = 0;
+
+        // Insert every credential in its original order.
         for (const auto& credential : account.credentials()) {
             query.bindValue(":id", credential.id.value.toString());
             query.bindValue(":account_id", account.id().value.toString());
             query.bindValue(":type", core::credential_type_to_string(credential.type));
             query.bindValue(":value", serialise_credential_value(credential.value));
 
+            // Persist the credential's position within the account.
+            query.bindValue(":position", position);
+
             if (!query.exec()) {
                 throw std::runtime_error(query.lastError().text().toStdString());
             }
+
+            // Advance to the next credential position.
+            ++position;
         }
 
         // Commit all changes.
@@ -187,7 +198,7 @@ std::optional<core::Account> SqliteAccountRepository::find_by_id(const core::Acc
         LEFT JOIN credentials
             ON accounts.id = credentials.account_id
         WHERE accounts.id = :id
-        ORDER BY credentials.id
+        ORDER BY credentials.position
     )")) {
         throw std::runtime_error(query.lastError().text().toStdString());
     }
@@ -259,7 +270,7 @@ std::vector<core::AccountSummary> SqliteAccountRepository::find_accounts_by_name
                             WHEN 'EMAIL' THEN 0
                             ELSE 1
                         END,
-                        credentials.id
+                        credentials.position
                     LIMIT 1
                 ),
                 ''
@@ -319,7 +330,7 @@ std::vector<core::Account> SqliteAccountRepository::list() const {
         FROM accounts
         LEFT JOIN credentials
             ON accounts.id = credentials.account_id
-        ORDER BY accounts.name COLLATE NOCASE, accounts.id, credentials.id
+        ORDER BY accounts.name COLLATE NOCASE, accounts.id, credentials.position
     )")) {
         throw std::runtime_error(query.lastError().text().toStdString());
     }
@@ -428,28 +439,39 @@ std::expected<void, core::UpdateAccountError> SqliteAccountRepository::update(co
                 id,
                 account_id,
                 type,
-                value
+                value,
+                position
             )
             VALUES (
                 :id,
                 :account_id,
                 :type,
-                :value
+                :value,
+                :position
             )
         )")) {
             throw std::runtime_error(query.lastError().text().toStdString());
         }
 
-        // Insert every credential currently belonging to the account.
+        // Track each credential's updated position within the account.
+        int position = 0;
+
+        // Insert every credential in its current order.
         for (const auto& credential : account.credentials()) {
             query.bindValue(":id", credential.id.value.toString());
             query.bindValue(":account_id", account.id().value.toString());
             query.bindValue(":type", core::credential_type_to_string(credential.type));
             query.bindValue(":value", serialise_credential_value(credential.value));
 
+            // Persist the credential's updated position.
+            query.bindValue(":position", position);
+
             if (!query.exec()) {
                 throw std::runtime_error(query.lastError().text().toStdString());
             }
+
+            // Advance to the next credential position.
+            ++position;
         }
 
         // Commit all changes.
