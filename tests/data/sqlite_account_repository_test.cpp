@@ -13,12 +13,41 @@
 #include <QSqlQuery>
 #include <QtSql/qsqlquery.h>
 #include <QtTest/QtTest>
+
 #include <algorithm>
-#include <qsqlquery.h>
-#include <qtest.h>
-#include <qtestcase.h>
-#include <quuid.h>
 #include <stdexcept>
+#include <utility>
+
+namespace {
+
+/**
+ * Constructs a credential with a predictable identifier.
+ *
+ * Allows ordering tests to distinguish credential position
+ * from UUID ordering.
+ */
+core::Credential credential_with_id(core::CredentialType type, core::CredentialValue value, const QString& id) {
+    core::Credential credential{type, std::move(value)};
+
+    credential.id = core::CredentialId{QUuid::fromString(id)};
+
+    return credential;
+}
+
+/**
+ * Returns credentials whose insertion order deliberately
+ * differs from their UUID ordering.
+ */
+std::vector<core::Credential> ordered_test_credentials() {
+    return {credential_with_id(core::CredentialType::Email, QString{"user@example.com"},
+                               "00000000-0000-0000-0000-000000000003"),
+            credential_with_id(core::CredentialType::Password, QString{"examplePassword"},
+                               "00000000-0000-0000-0000-000000000001"),
+            credential_with_id(core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"},
+                               "00000000-0000-0000-0000-000000000002")};
+}
+
+} // namespace
 
 class SqliteAccountRepositoryTest : public QObject {
     Q_OBJECT
@@ -41,6 +70,9 @@ private slots:
     void find_accounts_by_name_success_test();
     void find_accounts_by_name_no_matches_test();
 
+    void find_accounts_by_name_prefers_first_email_test();
+    void find_accounts_by_name_prefers_first_username_test();
+
     void find_accounts_by_name_duplicate_names_test();
     void find_accounts_by_name_prefers_email_test();
     void find_accounts_by_name_username_fallback_test();
@@ -60,6 +92,7 @@ private slots:
     void update_account_not_found_test();
     void update_account_rollback_test();
     void update_account_existing_credentials_test();
+    void update_account_reorders_credentials_test();
 
     // REMOVE
     void remove_account_success_test();
@@ -154,12 +187,16 @@ core::Account SqliteAccountRepositoryTest::retrieve_account(const core::AccountI
 std::vector<core::Credential> SqliteAccountRepositoryTest::retrieve_credentials(const core::AccountId& account_id) {
     QSqlQuery query(db_);
 
-    query.prepare(R"(
+    // Prepare the query for retrieving credentials in their stored order.
+    if (!query.prepare(R"(
         SELECT id, type, value
         FROM credentials
         WHERE account_id = :account_id
-        ORDER BY id
-    )");
+        ORDER BY position
+    )")) {
+        throw std::runtime_error("Failed to prepare credential retrieval query: " +
+                                 query.lastError().text().toStdString());
+    }
 
     query.bindValue(":account_id", account_id.value.toString());
 
@@ -239,7 +276,7 @@ void SqliteAccountRepositoryTest::add_account_success_test() {
     // Check credentials were persisted
     const auto persisted_credentials = retrieve_credentials(gmail.id());
 
-    QVERIFY(std::ranges::is_permutation(persisted_credentials, gmail.credentials()));
+    QCOMPARE(persisted_credentials, gmail.credentials());
 }
 
 void SqliteAccountRepositoryTest::add_account_duplicate_id_fails_test() {
@@ -353,13 +390,7 @@ void SqliteAccountRepositoryTest::find_account_by_id_not_found_test() {
 void SqliteAccountRepositoryTest::find_account_by_id_with_credentials_test() {
     data::SqliteAccountRepository repository{db_};
 
-    const std::vector<core::Credential> credentials{
-        core::Credential{core::CredentialType::Email, "user@example.com"},
-        core::Credential{core::CredentialType::Password, "examplePassword"},
-        core::Credential{core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"}},
-    };
-
-    const core::Account gmail{"Gmail", credentials};
+    const core::Account gmail{"Gmail", ordered_test_credentials()};
 
     QVERIFY(repository.add(gmail).has_value());
 
@@ -374,8 +405,8 @@ void SqliteAccountRepositoryTest::find_account_by_id_with_credentials_test() {
     QCOMPARE(result->created_at(), gmail.created_at());
     QCOMPARE(result->updated_at(), gmail.updated_at());
 
-    // Verify credentials were reconstructed correctly.
-    QVERIFY(std::ranges::is_permutation(result->credentials(), gmail.credentials()));
+    // Verify both credential contents and ordering.
+    QCOMPARE(result->credentials(), gmail.credentials());
 }
 
 void SqliteAccountRepositoryTest::find_accounts_by_name_success_test() {
@@ -411,6 +442,52 @@ void SqliteAccountRepositoryTest::find_accounts_by_name_no_matches_test() {
     const auto results = repository.find_accounts_by_name("Outlook");
 
     QVERIFY(results.empty());
+}
+
+void SqliteAccountRepositoryTest::find_accounts_by_name_prefers_first_email_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const auto first_email = credential_with_id(core::CredentialType::Email, QString{"first@example.com"},
+                                                "00000000-0000-0000-0000-000000000002");
+
+    const auto second_email = credential_with_id(core::CredentialType::Email, QString{"second@example.com"},
+                                                 "00000000-0000-0000-0000-000000000001");
+
+    const core::Account gmail{"Gmail", {first_email, second_email}};
+
+    QVERIFY(repository.add(gmail).has_value());
+
+    // Method under test.
+    const auto results = repository.find_accounts_by_name("Gmail");
+
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results[0].id, gmail.id());
+
+    // The first email in credential order must be preferred.
+    QCOMPARE(results[0].identifier, QString{"first@example.com"});
+}
+
+void SqliteAccountRepositoryTest::find_accounts_by_name_prefers_first_username_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const auto first_username = credential_with_id(core::CredentialType::Username, QString{"first_user"},
+                                                   "00000000-0000-0000-0000-000000000002");
+
+    const auto second_username = credential_with_id(core::CredentialType::Username, QString{"second_user"},
+                                                    "00000000-0000-0000-0000-000000000001");
+
+    const core::Account github{"GitHub", {first_username, second_username}};
+
+    QVERIFY(repository.add(github).has_value());
+
+    // Method under test.
+    const auto results = repository.find_accounts_by_name("GitHub");
+
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results[0].id, github.id());
+
+    // The first username in credential order must be preferred.
+    QCOMPARE(results[0].identifier, QString{"first_user"});
 }
 
 void SqliteAccountRepositoryTest::find_accounts_by_name_duplicate_names_test() {
@@ -663,9 +740,8 @@ void SqliteAccountRepositoryTest::list_accounts_with_credentials_test() {
     QCOMPARE(results[1].id(), gitlab.id());
     QCOMPARE(results[2].id(), outlook.id());
 
-    QVERIFY(std::ranges::is_permutation(results[0].credentials(), github.credentials()));
-
-    QVERIFY(std::ranges::is_permutation(results[1].credentials(), gitlab.credentials()));
+    QCOMPARE(results[0].credentials(), github.credentials());
+    QCOMPARE(results[1].credentials(), gitlab.credentials());
 
     QVERIFY(results[2].credentials().empty());
 }
@@ -707,7 +783,7 @@ void SqliteAccountRepositoryTest::update_account_success_test() {
     // Verify that all credentials were persisted.
     const auto persisted_credentials = retrieve_credentials(gmail.id());
 
-    QVERIFY(std::ranges::is_permutation(persisted_credentials, gmail.credentials()));
+    QCOMPARE(persisted_credentials, gmail.credentials());
 }
 
 void SqliteAccountRepositoryTest::update_account_not_found_test() {
@@ -760,7 +836,7 @@ void SqliteAccountRepositoryTest::update_account_rollback_test() {
     QCOMPARE(persisted_account.created_at(), original.created_at());
     QCOMPARE(persisted_account.updated_at(), original.updated_at());
 
-    QVERIFY(std::ranges::is_permutation(retrieve_credentials(original.id()), original.credentials()));
+    QCOMPARE(retrieve_credentials(original.id()), original.credentials());
 }
 
 void SqliteAccountRepositoryTest::update_account_existing_credentials_test() {
@@ -785,7 +861,40 @@ void SqliteAccountRepositoryTest::update_account_existing_credentials_test() {
     // Verify that the existing credentials were replaced.
     const auto persisted_credentials = retrieve_credentials(original.id());
 
-    QVERIFY(std::ranges::is_permutation(persisted_credentials, new_credentials));
+    QCOMPARE(persisted_credentials, new_credentials);
+}
+
+void SqliteAccountRepositoryTest::update_account_reorders_credentials_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account original{"Gmail", ordered_test_credentials()};
+
+    QVERIFY(repository.add(original).has_value());
+
+    // Copy the original credentials.
+    auto reordered_credentials = original.credentials();
+
+    // Reverse their order without changing their identities or values.
+    std::ranges::reverse(reordered_credentials);
+
+    // Reconstruct the account with the new credential order.
+    const auto modified = core::Account::restore(original.id(), original.name(), reordered_credentials,
+                                                 original.created_at(), original.updated_at().addMSecs(1));
+
+    // Method under test.
+    const auto result = repository.update(modified);
+
+    QVERIFY(result.has_value());
+
+    // Verify that the new order was persisted.
+    QCOMPARE(retrieve_credentials(original.id()), reordered_credentials);
+
+    // Verify that normal account retrieval preserves the new order.
+    const auto retrieved_account = repository.find_by_id(original.id());
+
+    QVERIFY(retrieved_account.has_value());
+
+    QCOMPARE(retrieved_account->credentials(), reordered_credentials);
 }
 
 void SqliteAccountRepositoryTest::remove_account_success_test() {
@@ -885,7 +994,7 @@ void SqliteAccountRepositoryTest::account_persistence_test() {
         QCOMPARE(result->updated_at(), gmail.updated_at());
 
         // Verify that all credentials survived reopening.
-        QVERIFY(std::ranges::is_permutation(result->credentials(), gmail.credentials()));
+        QCOMPARE(result->credentials(), gmail.credentials());
     }
 }
 

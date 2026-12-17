@@ -17,7 +17,7 @@ class AccountService;
 
 namespace Ui {
 class MainWindow;
-}
+} // namespace Ui
 
 namespace ui {
 
@@ -86,6 +86,8 @@ private:
      */
     void clear_account_details();
 
+    // CREDENTIAL DISPLAY
+
     /**
      * Removes all credential widgets from the account details panel.
      *
@@ -94,8 +96,25 @@ private:
      */
     void clear_credentials();
 
-    // Layout containing the credentials of the selected account.
-    QVBoxLayout* credentials_layout_ = nullptr;
+    // CREDENTIAL VISIBILITY
+
+    /**
+     * Toggles the visibility of all sensitive credentials
+     * belonging to the selected account.
+     *
+     * If any sensitive credential is visible, all are masked.
+     * Otherwise, all sensitive credentials are revealed.
+     */
+    void toggle_secrets_visibility();
+
+    /**
+     * Synchronises the master visibility button with the current
+     * visibility state of the displayed credentials.
+     *
+     * Updates the button's text, icon and tooltip, and disables
+     * it when no sensitive credentials are available.
+     */
+    void update_visibility_button();
 
     // MEMBER VARIABLES
 
@@ -107,6 +126,9 @@ private:
 
     // Model providing account summaries to the account list view.
     AccountListModel* account_list_model_ = nullptr;
+
+    // Layout containing the credentials of the selected account.
+    QVBoxLayout* credentials_layout_ = nullptr;
 
     // Unique identifier of the currently selected account, if any.
     std::optional<core::AccountId> selected_account_id_;

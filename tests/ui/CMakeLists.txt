@@ -66,3 +66,18 @@ add_test(
     NAME test_credential_widget
     COMMAND test_credential_widget
 )
+
+# Configure a consistent, headless environment for GUI tests.
+set_tests_properties(
+    test_account_list_model
+    test_account_dialog
+    test_account_main_window
+    test_credential_widget
+
+    PROPERTIES
+        ENVIRONMENT
+            "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion"
+        ENVIRONMENT_MODIFICATION
+            "QT_QPA_PLATFORMTHEME=unset:"
+        TIMEOUT 15
+)

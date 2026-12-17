@@ -9,6 +9,7 @@
 #include "ui_MainWindow.h"
 
 #include <QAbstractItemView>
+#include <QIcon>
 #include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLabel>
@@ -28,70 +29,64 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     ui_(std::make_unique<Ui::MainWindow>()),
     service_(service) {
 
-    // Initialise the widgets defined in MainWindow.ui.
     ui_->setupUi(this);
 
-    // Create the layout for dynamically displaying account credentials.
-    credentials_layout_ = new QVBoxLayout(ui_->scrollAreaWidgetContents);
+    // Navigate through credential fields rather than the scroll area itself.
+    ui_->credentialsScrollArea->setFocusPolicy(Qt::NoFocus);
 
-    // Keep credential widgets aligned towards the top of the scroll area.
+    // CREDENTIAL LAYOUT
+    // Arrange credential widgets vertically at the top of the details panel.
+    credentials_layout_ = new QVBoxLayout(ui_->scrollAreaWidgetContents);
     credentials_layout_->setAlignment(Qt::AlignTop);
 
     // Set the initial splitter proportions.
     ui_->mainSplitter->setSizes({330, 660});
 
-    // Create the model and associate it with the account list view.
+    // ACCOUNT LIST
+    // Configure the account list model and selection behaviour.
     account_list_model_ = new AccountListModel(this);
-    ui_->accountListView->setModel(account_list_model_);
 
-    // Restrict the account list to a single selected account.
+    ui_->accountListView->setModel(account_list_model_);
     ui_->accountListView->setSelectionMode(QAbstractItemView::SingleSelection);
 
-    // Initialise the account details panel to its unselected state.
-    clear_account_details();
-
     // ACCOUNT SELECTION
-    // Retrieve the selection model associated with the account list.
     auto* selection_model = ui_->accountListView->selectionModel();
 
-    // Respond whenever the selected account changes.
+    // Display the selected account or clear the details if none is selected.
     connect(selection_model, &QItemSelectionModel::selectionChanged, this, [this, selection_model]() {
         const auto indices = selection_model->selectedIndexes();
 
-        // Pass an invalid index if no account is selected.
         on_account_selected(indices.isEmpty() ? QModelIndex{} : indices.front());
     });
 
-    // Clear outdated account details whenever the model is reset.
+    // Clear outdated details whenever the account list is reset.
     connect(account_list_model_, &QAbstractItemModel::modelReset, this, &MainWindow::clear_account_details);
 
     // ACCOUNT CREATION
-    // Open the account creation dialog when the button is clicked.
     connect(ui_->addAccountButton, &QPushButton::clicked, this, &MainWindow::add_account);
 
-    // Allow Enter and Return to activate the Add account button
-    // when it has keyboard focus.
+    // Allow Enter and Return to activate the focused add account button.
     auto* add_account_shortcut = new QShortcut(ui_->addAccountButton);
 
     add_account_shortcut->setKeys({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
 
-    // Restrict the shortcut to when the button has keyboard focus.
     add_account_shortcut->setContext(Qt::WidgetShortcut);
-
-    // Prevent repeated activation when the key is held down.
     add_account_shortcut->setAutoRepeat(false);
 
-    // Activate the button when the keyboard shortcut is triggered.
     connect(add_account_shortcut, &QShortcut::activated, ui_->addAccountButton, &QPushButton::click);
 
-    // Populate the account list with existing accounts.
+    // CREDENTIAL VISIBILITY
+    // Toggle all sensitive credentials belonging to the selected account.
+    connect(ui_->toggleSecretsButton, &QPushButton::clicked, this, &MainWindow::toggle_secrets_visibility);
+
+    // INITIAL STATE
+    clear_account_details();
     refresh_accounts();
 }
 
 MainWindow::~MainWindow() = default;
 
 // ACCOUNT CREATION
-
 void MainWindow::add_account() {
     // Construct a dialog for collecting the new account information.
     AccountDialog dialog{this};
@@ -188,6 +183,10 @@ void MainWindow::display_account(const core::Account& account) {
     // Store the unique identity of the selected account.
     selected_account_id_ = account.id();
 
+    // Enable actions requiring a selected account.
+    ui_->editAccountButton->setEnabled(true);
+    ui_->deleteAccountButton->setEnabled(true);
+
     // Ensure user-provided account names are interpreted as plain text.
     ui_->accountNameLabel->setTextFormat(Qt::PlainText);
 
@@ -205,12 +204,84 @@ void MainWindow::display_account(const core::Account& account) {
         return;
     }
 
+    // Begin keyboard navigation after the master visibility button.
+    QWidget* previous_widget = ui_->toggleSecretsButton;
+
     // Create a read-only widget for each credential.
     for (const auto& credential : account.credentials()) {
         auto* widget = new CredentialWidget(credential, ui_->scrollAreaWidgetContents);
 
+        // Synchronise the master visibility button.
+        connect(widget, &CredentialWidget::visibility_changed, this, &MainWindow::update_visibility_button);
+
         credentials_layout_->addWidget(widget);
+
+        // Insert the credential's controls into the keyboard focus chain.
+        for (auto* tab_widget : widget->tab_widgets()) {
+            QWidget::setTabOrder(previous_widget, tab_widget);
+            previous_widget = tab_widget;
+        }
     }
+
+    // The delete button follows the final credential control.
+    QWidget::setTabOrder(previous_widget, ui_->deleteAccountButton);
+
+    // Configure the master visibility button.
+    update_visibility_button();
+}
+
+// CREDENTIAL VISIBILITY
+
+void MainWindow::toggle_secrets_visibility() {
+    // Retrieve the credential widgets belonging to the selected account.
+    const auto widgets =
+        ui_->scrollAreaWidgetContents->findChildren<CredentialWidget*>(QString{}, Qt::FindDirectChildrenOnly);
+
+    // Determine whether any sensitive credential is currently visible.
+    bool any_visible = false;
+
+    for (const auto* widget : widgets) {
+        if (widget->has_visible_secrets()) {
+            any_visible = true;
+            break;
+        }
+    }
+
+    // Hide all credentials if any are visible; otherwise reveal all.
+    for (auto* widget : widgets) {
+        widget->set_secrets_visible(!any_visible);
+    }
+
+    // Synchronise the master visibility button.
+    update_visibility_button();
+}
+
+void MainWindow::update_visibility_button() {
+    // Retrieve the credential widgets belonging to the selected account.
+    const auto widgets =
+        ui_->scrollAreaWidgetContents->findChildren<CredentialWidget*>(QString{}, Qt::FindDirectChildrenOnly);
+
+    bool has_secrets = false;
+    bool any_visible = false;
+
+    // Determine the combined visibility state of the credentials.
+    for (const auto* widget : widgets) {
+        has_secrets |= widget->has_secrets();
+        any_visible |= widget->has_visible_secrets();
+    }
+
+    // Disable the action when no sensitive credentials are available.
+    ui_->toggleSecretsButton->setEnabled(has_secrets);
+
+    // Update the action according to the current visibility state.
+    const QString description = any_visible ? "Hide all" : "Show all";
+
+    ui_->toggleSecretsButton->setText(description);
+
+    ui_->toggleSecretsButton->setIcon(QIcon::fromTheme(any_visible ? "view-hidden" : "view-visible"));
+
+    ui_->toggleSecretsButton->setToolTip(any_visible ? "Hide all sensitive credentials"
+                                                     : "Show all sensitive credentials");
 }
 
 void MainWindow::clear_account_details() {
@@ -237,6 +308,9 @@ void MainWindow::clear_credentials() {
         // Destroy the layout item itself.
         delete item;
     }
+
+    // Reset the master visibility button.
+    update_visibility_button();
 }
 
 } // namespace ui

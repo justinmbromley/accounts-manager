@@ -65,17 +65,20 @@ bool initialise_schema(QSqlDatabase& db) {
         return false;
     }
 
-    // Create credentials table if one does not already exist
+    // Create credentials table if one does not already exist.
     if (!query.exec(R"(
         CREATE TABLE IF NOT EXISTS credentials (
             id TEXT PRIMARY KEY NOT NULL,
             account_id TEXT NOT NULL,
             type TEXT NOT NULL,
             value TEXT NOT NULL,
+            position INTEGER NOT NULL CHECK (position >= 0),
 
             FOREIGN KEY (account_id)
                 REFERENCES accounts(id)
-                ON DELETE CASCADE
+                ON DELETE CASCADE,
+
+            UNIQUE (account_id, position)
         )
     )")) {
         db.rollback();

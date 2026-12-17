@@ -5,11 +5,14 @@
 #include <QAction>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDialogButtonBox>
 #include <QEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QtTest>
 
@@ -35,6 +38,11 @@ private slots:
     void add_credential_row_test();
     void add_multiple_credential_rows_test();
     void remove_credential_row_test();
+
+    // CREDENTIAL SCROLLING
+    void add_credential_scrolls_to_bottom_test();
+    void last_secret_qa_scrolls_to_bottom_test();
+    void earlier_secret_qa_remains_visible_test();
 
     // CREDENTIAL RETRIEVAL
     void credentials_string_value_test();
@@ -98,6 +106,9 @@ private:
     bool select_credential_type(QWidget* row, core::CredentialType type);
 
     std::unique_ptr<ui::AccountDialog> dialog_;
+
+    // Checks whether a widget is fully visible within a scroll area.
+    bool is_fully_visible(const QScrollArea* scroll_area, const QWidget* widget) const;
 
     // Non-owning pointers to widgets managed by the dialog.
     QLineEdit* name_line_edit_ = nullptr;
@@ -184,6 +195,41 @@ bool AccountDialogTest::select_credential_type(QWidget* row, core::CredentialTyp
     return true;
 }
 
+// bool AccountDialogTest::is_fully_visible(const QScrollArea* scroll_area, const QWidget* widget) const {
+//
+//     if (!widget->isVisible()) {
+//         return false;
+//     }
+//
+//     const auto* viewport = scroll_area->viewport();
+//
+//     // Translate the widget's geometry into viewport coordinates.
+//     const QRect widget_rect{widget->mapTo(viewport, QPoint{0, 0}), widget->size()};
+//
+//     // The entire widget must fit within the visible viewport.
+//     return viewport->rect().contains(widget_rect);
+// }
+
+bool AccountDialogTest::is_fully_visible(const QScrollArea* scroll_area, const QWidget* widget) const {
+
+    if (!widget->isVisible()) {
+        return false;
+    }
+
+    const auto* viewport = scroll_area->viewport();
+
+    // Translate the widget's geometry into viewport coordinates.
+    const QRect widget_rect{widget->mapTo(viewport, QPoint{0, 0}), widget->size()};
+
+    // Allow minor platform-dependent geometry differences.
+    constexpr int tolerance = 1;
+
+    const QRect visible_rect = viewport->rect().adjusted(-tolerance, -tolerance, tolerance, tolerance);
+
+    // The widget must be visible within the viewport.
+    return visible_rect.contains(widget_rect);
+}
+
 // INITIAL STATE
 void AccountDialogTest::initial_state_test() {
     // The dialog should initially contain no account information.
@@ -218,7 +264,6 @@ void AccountDialogTest::account_name_trimmed_test() {
 }
 
 // CREDENTIAL ROW MANAGEMENT
-
 void AccountDialogTest::credentials_initially_empty_test() {
     // Credentials are optional and no rows should exist initially.
     QVERIFY(dialog_->credentials().empty());
@@ -305,6 +350,208 @@ void AccountDialogTest::remove_credential_row_test() {
     QVERIFY(std::holds_alternative<QString>(credentials.front().value));
 
     QCOMPARE(std::get<QString>(credentials.front().value), QString{"user@example.com"});
+}
+
+// CREDENTIAL SCROLLING
+void AccountDialogTest::add_credential_scrolls_to_bottom_test() {
+    dialog_->resize(640, 400);
+    dialog_->show();
+
+    auto* scroll_area = dialog_->findChild<QScrollArea*>("credentialsScrollArea");
+
+    QVERIFY(scroll_area);
+
+    auto* scroll_bar = scroll_area->verticalScrollBar();
+
+    // Add enough credentials to exceed the viewport height.
+    for (int i = 0; i < 12; ++i) {
+        QVERIFY(add_credential_row());
+
+        QCoreApplication::processEvents();
+    }
+
+    QTRY_VERIFY_WITH_TIMEOUT(scroll_bar->maximum() > 0, 1000);
+
+    QTRY_COMPARE_WITH_TIMEOUT(scroll_bar->value(), scroll_bar->maximum(), 1000);
+
+    const int previous_maximum = scroll_bar->maximum();
+
+    // Add another credential.
+    auto* row = add_credential_row();
+
+    QVERIFY(row);
+
+    auto* type_combo_box = row->findChild<QComboBox*>("credentialTypeComboBox");
+
+    QVERIFY(type_combo_box);
+
+    // Adding a credential must increase the scrollable area.
+    QTRY_VERIFY_WITH_TIMEOUT(scroll_bar->maximum() > previous_maximum, 1000);
+
+    // Report geometry and scrolling information if verification fails.
+    const auto diagnostics = [&]() {
+        QString message;
+
+        const auto* viewport = scroll_area->viewport();
+
+        const QRect row_rect{row->mapTo(viewport, QPoint{0, 0}), row->size()};
+
+        const QRect button_rect{add_credential_button_->mapTo(viewport, QPoint{0, 0}), add_credential_button_->size()};
+
+        {
+            QDebug debug(&message);
+
+            debug << "\nScrollbar value:" << scroll_bar->value() << "\nScrollbar maximum:" << scroll_bar->maximum()
+                  << "\nViewport:" << viewport->rect() << "\nCredential row:" << row_rect
+                  << "\nAdd button:" << button_rect << "\nRow visible:" << is_fully_visible(scroll_area, row)
+                  << "\nButton visible:" << is_fully_visible(scroll_area, add_credential_button_);
+        }
+
+        return message;
+    };
+
+    // The new credential and add button must both be visible
+    // at the bottom of the scroll area.
+    QTRY_VERIFY2_WITH_TIMEOUT(scroll_bar->value() == scroll_bar->maximum() && is_fully_visible(scroll_area, row) &&
+                                  is_fully_visible(scroll_area, add_credential_button_),
+                              qPrintable(diagnostics()), 1000);
+
+    // Keyboard focus should move to the new credential type selector.
+    QTRY_COMPARE_WITH_TIMEOUT(dialog_->focusWidget(), static_cast<QWidget*>(type_combo_box), 1000);
+}
+
+void AccountDialogTest::last_secret_qa_scrolls_to_bottom_test() {
+    dialog_->resize(640, 400);
+    dialog_->show();
+
+    auto* scroll_area = dialog_->findChild<QScrollArea*>("credentialsScrollArea");
+
+    QVERIFY(scroll_area);
+
+    auto* scroll_bar = scroll_area->verticalScrollBar();
+
+    QWidget* last_row = nullptr;
+
+    // Add enough credentials to exceed the viewport height.
+    for (int i = 0; i < 12; ++i) {
+        last_row = add_credential_row();
+
+        QVERIFY(last_row);
+
+        // Allow pending layout and scrolling operations to complete.
+        QCoreApplication::processEvents();
+    }
+
+    // Verify that the credentials require vertical scrolling.
+    QTRY_VERIFY_WITH_TIMEOUT(scroll_bar->maximum() > 0, 1000);
+
+    // Confirm that the scroll area is initially at the bottom.
+    QTRY_COMPARE_WITH_TIMEOUT(scroll_bar->value(), scroll_bar->maximum(), 1000);
+
+    const int previous_maximum = scroll_bar->maximum();
+
+    auto* answer_line_edit = last_row->findChild<QLineEdit*>("credentialAnswerLineEdit");
+
+    QVERIFY(answer_line_edit);
+
+    // Ordinary credentials should not display an answer field.
+    QVERIFY(answer_line_edit->isHidden());
+
+    // Expand the final credential into a security question.
+    QVERIFY(select_credential_type(last_row, core::CredentialType::SecretQA));
+
+    // Expanding the credential must increase the scrollable area.
+    QTRY_VERIFY_WITH_TIMEOUT(scroll_bar->maximum() > previous_maximum, 1000);
+
+    // The scroll area must move to its new bottom, keeping
+    // the expanded credential, answer field and add button visible.
+    QTRY_VERIFY_WITH_TIMEOUT(scroll_bar->value() == scroll_bar->maximum() && is_fully_visible(scroll_area, last_row) &&
+                                 is_fully_visible(scroll_area, answer_line_edit) &&
+                                 is_fully_visible(scroll_area, add_credential_button_),
+                             1000);
+}
+
+void AccountDialogTest::earlier_secret_qa_remains_visible_test() {
+    dialog_->resize(640, 400);
+    dialog_->show();
+
+    auto* scroll_area = dialog_->findChild<QScrollArea*>("credentialsScrollArea");
+
+    QVERIFY(scroll_area);
+
+    auto* scroll_bar = scroll_area->verticalScrollBar();
+
+    QWidget* target_row = nullptr;
+
+    // Create enough credentials to allow scrolling in both directions
+    // from the target credential.
+    for (int i = 0; i < 16; ++i) {
+        auto* row = add_credential_row();
+
+        QVERIFY(row);
+
+        // Retain a credential near the middle of the list.
+        if (i == 7) {
+            target_row = row;
+        }
+
+        // Allow pending layout and scrolling operations to complete.
+        QCoreApplication::processEvents();
+    }
+
+    QVERIFY(target_row);
+
+    // Verify that the credentials require vertical scrolling.
+    QTRY_VERIFY_WITH_TIMEOUT(scroll_bar->maximum() > 0, 1000);
+
+    QTRY_COMPARE_WITH_TIMEOUT(scroll_bar->value(), scroll_bar->maximum(), 1000);
+
+    auto* type_combo_box = target_row->findChild<QComboBox*>("credentialTypeComboBox");
+
+    auto* answer_line_edit = target_row->findChild<QLineEdit*>("credentialAnswerLineEdit");
+
+    QVERIFY(type_combo_box);
+    QVERIFY(answer_line_edit);
+    QVERIFY(answer_line_edit->isHidden());
+
+    // Simulate the user navigating to an earlier credential.
+    type_combo_box->setFocus(Qt::TabFocusReason);
+
+    QCoreApplication::processEvents();
+
+    // Position the target credential at the bottom of the viewport
+    // so expanding it requires additional scrolling.
+    const int row_bottom = target_row->mapTo(scroll_area->viewport(), QPoint{0, 0}).y() + target_row->height();
+
+    scroll_bar->setValue(scroll_bar->value() + row_bottom - scroll_area->viewport()->height());
+
+    // The target credential must initially be visible without
+    // the scroll area being at its maximum position.
+    QVERIFY(is_fully_visible(scroll_area, target_row));
+    QVERIFY(scroll_bar->value() < scroll_bar->maximum());
+
+    const int previous_maximum = scroll_bar->maximum();
+
+    // Expand the earlier credential into a security question.
+    QVERIFY(select_credential_type(target_row, core::CredentialType::SecretQA));
+
+    // Expanding the credential must increase the scrollable area.
+    QTRY_VERIFY_WITH_TIMEOUT(scroll_bar->maximum() > previous_maximum, 1000);
+
+    // The expanded credential and its answer must be visible
+    // without jumping to the bottom of the credential list.
+    QTRY_VERIFY_WITH_TIMEOUT(is_fully_visible(scroll_area, target_row) &&
+                                 is_fully_visible(scroll_area, answer_line_edit) &&
+                                 scroll_bar->value() < scroll_bar->maximum(),
+                             1000);
+
+    // Process any remaining deferred scrolling operations.
+    QCoreApplication::processEvents();
+
+    // Ensure that no subsequent scrolling operation hides the row.
+    QVERIFY(is_fully_visible(scroll_area, target_row));
+    QVERIFY(is_fully_visible(scroll_area, answer_line_edit));
+    QVERIFY(scroll_bar->value() < scroll_bar->maximum());
 }
 
 // CREDENTIAL RETRIEVAL
