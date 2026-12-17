@@ -38,7 +38,6 @@ AccountDialog::AccountDialog(QWidget* parent) :
     ui_->accountNameErrorLabel->hide();
     ui_->accountNameErrorLabel->setStyleSheet("color: #d96b6b;");
 
-    // Prevent the scroll area itself from receiving keyboard focus.
     // Its child widgets remain accessible through keyboard navigation.
     ui_->credentialsScrollArea->setFocusPolicy(Qt::NoFocus);
 
@@ -66,13 +65,6 @@ AccountDialog::AccountDialog(QWidget* parent) :
 
     // Begin with the account name input focused.
     ui_->accountNameLineEdit->setFocus();
-
-    // DEBUG: Display changes to keyboard focus.
-    connect(qApp, &QApplication::focusChanged, this, [](QWidget*, QWidget* current) {
-        if (current) {
-            qDebug() << "Focused widget:" << current->objectName();
-        }
-    });
 }
 
 AccountDialog::~AccountDialog() = default;
@@ -314,9 +306,6 @@ void AccountDialog::add_credential_row() {
         auto* scroll_bar = ui_->credentialsScrollArea->verticalScrollBar();
         scroll_bar->setValue(scroll_bar->maximum());
     });
-
-    // Ensure newly added credentials are visible within the scroll area.
-    ui_->credentialsScrollArea->ensureWidgetVisible(container);
 }
 
 void AccountDialog::remove_credential_row(QWidget* container) {
