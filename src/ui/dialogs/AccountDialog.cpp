@@ -65,6 +65,15 @@ AccountDialog::AccountDialog(QWidget* parent) :
 
     // Begin with the account name input focused.
     ui_->accountNameLineEdit->setFocus();
+
+    // DEBUG: Monitor changes to the scrollbar range and position.
+    auto* scroll_bar = ui_->credentialsScrollArea->verticalScrollBar();
+
+    connect(scroll_bar, &QScrollBar::rangeChanged, this,
+            [](int minimum, int maximum) { qDebug() << "Scrollbar range changed:" << minimum << maximum; });
+
+    connect(scroll_bar, &QScrollBar::valueChanged, this,
+            [](int value) { qDebug() << "Scrollbar value changed:" << value; });
 }
 
 AccountDialog::~AccountDialog() = default;
@@ -297,22 +306,28 @@ void AccountDialog::add_credential_row() {
     // The add button follows the final credential row.
     QWidget::setTabOrder(remove_button, ui_->addCredentialButton);
 
-    // Explicitly show the newly inserted credential.
-    container->show();
+    // Retrieve the scrollbar before assigning focus.
+    auto* scroll_bar = ui_->credentialsScrollArea->verticalScrollBar();
 
-    // Update the layout before assigning keyboard focus.
-    ui_->credentialsLayout->activate();
+    const auto row_number = credential_rows_.size();
+
+    qDebug() << "Adding credential:" << row_number;
+
+    qDebug() << "Before focus:" << scroll_bar->value() << scroll_bar->maximum();
 
     // Focus the newly added credential type selector.
     type_combo_box->setFocus(Qt::TabFocusReason);
 
-    // Scroll after pending layout and focus updates.
-    QTimer::singleShot(0, container, [this]() {
-        ui_->credentialsLayout->activate();
+    qDebug() << "After focus:" << scroll_bar->value() << scroll_bar->maximum();
 
-        auto* scroll_bar = ui_->credentialsScrollArea->verticalScrollBar();
+    // Defer scrolling and observe the scrollbar state.
+    QTimer::singleShot(0, container, [scroll_bar, row_number]() {
+        qDebug() << "Timer executed for credential:" << row_number << "Value:" << scroll_bar->value()
+                 << "Maximum:" << scroll_bar->maximum();
 
         scroll_bar->setValue(scroll_bar->maximum());
+
+        qDebug() << "Scrolled to:" << scroll_bar->value() << scroll_bar->maximum();
     });
 }
 
