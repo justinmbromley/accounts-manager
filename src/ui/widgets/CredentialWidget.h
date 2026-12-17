@@ -4,6 +4,10 @@
 #include <QWidget>
 
 class QAction;
+class QFormLayout;
+class QLabel;
+class QLineEdit;
+class QToolButton;
 
 namespace core {
 struct Credential;
@@ -64,10 +68,20 @@ signals:
     void visibility_changed();
 
 private:
-    // Non-owning pointer to the sensitive field's visibility action.
-    QAction* visibility_action_ = nullptr;
+    // CREDENTIAL CONSTRUCTION
+    void add_string_credential(QFormLayout* layout, const core::Credential& credential);
+    void add_secret_qa(QFormLayout* layout, const core::Credential& credential);
 
-    // Widgets participating in keyboard navigation.
+    // WIDGET CONSTRUCTION
+    QLabel* create_label(const QString& text);
+    QWidget* create_field(const QString& value, const QString& object_name, bool sensitive);
+    QToolButton* create_copy_button(QLineEdit* field, QWidget* parent);
+
+    // CREDENTIAL VISIBILITY
+    void configure_visibility(QLineEdit* field);
+
+    // STATE
+    QAction* visibility_action_ = nullptr;
     QList<QWidget*> tab_widgets_;
 };
 
