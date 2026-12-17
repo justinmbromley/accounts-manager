@@ -5,6 +5,7 @@
 #include <QAction>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDialogButtonBox>
 #include <QEvent>
 #include <QLabel>
@@ -366,14 +367,11 @@ void AccountDialogTest::add_credential_scrolls_to_bottom_test() {
     for (int i = 0; i < 12; ++i) {
         QVERIFY(add_credential_row());
 
-        // Allow pending layout and scrolling operations to complete.
         QCoreApplication::processEvents();
     }
 
-    // Verify that the credentials require vertical scrolling.
     QTRY_VERIFY_WITH_TIMEOUT(scroll_bar->maximum() > 0, 1000);
 
-    // Confirm that the existing credentials are scrolled to the bottom.
     QTRY_COMPARE_WITH_TIMEOUT(scroll_bar->value(), scroll_bar->maximum(), 1000);
 
     const int previous_maximum = scroll_bar->maximum();
@@ -387,14 +385,36 @@ void AccountDialogTest::add_credential_scrolls_to_bottom_test() {
 
     QVERIFY(type_combo_box);
 
-    // The additional credential must increase the scrollable area.
+    // Adding a credential must increase the scrollable area.
     QTRY_VERIFY_WITH_TIMEOUT(scroll_bar->maximum() > previous_maximum, 1000);
+
+    // Report geometry and scrolling information if verification fails.
+    const auto diagnostics = [&]() {
+        QString message;
+
+        const auto* viewport = scroll_area->viewport();
+
+        const QRect row_rect{row->mapTo(viewport, QPoint{0, 0}), row->size()};
+
+        const QRect button_rect{add_credential_button_->mapTo(viewport, QPoint{0, 0}), add_credential_button_->size()};
+
+        {
+            QDebug debug(&message);
+
+            debug << "\nScrollbar value:" << scroll_bar->value() << "\nScrollbar maximum:" << scroll_bar->maximum()
+                  << "\nViewport:" << viewport->rect() << "\nCredential row:" << row_rect
+                  << "\nAdd button:" << button_rect << "\nRow visible:" << is_fully_visible(scroll_area, row)
+                  << "\nButton visible:" << is_fully_visible(scroll_area, add_credential_button_);
+        }
+
+        return message;
+    };
 
     // The new credential and add button must both be visible
     // at the bottom of the scroll area.
-    QTRY_VERIFY_WITH_TIMEOUT(scroll_bar->value() == scroll_bar->maximum() && is_fully_visible(scroll_area, row) &&
-                                 is_fully_visible(scroll_area, add_credential_button_),
-                             1000);
+    QTRY_VERIFY2_WITH_TIMEOUT(scroll_bar->value() == scroll_bar->maximum() && is_fully_visible(scroll_area, row) &&
+                                  is_fully_visible(scroll_area, add_credential_button_),
+                              qPrintable(diagnostics()), 1000);
 
     // Keyboard focus should move to the new credential type selector.
     QTRY_COMPARE_WITH_TIMEOUT(dialog_->focusWidget(), static_cast<QWidget*>(type_combo_box), 1000);
