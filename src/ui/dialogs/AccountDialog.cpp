@@ -297,15 +297,24 @@ void AccountDialog::add_credential_row() {
     // The add button follows the final credential row.
     QWidget::setTabOrder(remove_button, ui_->addCredentialButton);
 
+    // Explicitly show the newly inserted credential.
+    container->show();
+
+    // Update the layout before assigning keyboard focus.
+    ui_->credentialsLayout->activate();
+
     // Focus the newly added credential type selector.
     type_combo_box->setFocus(Qt::TabFocusReason);
 
-    // Scroll to the bottom after the layout geometry updates,
-    // keeping the new credential and add button visible.
+    // Scroll after pending layout and focus updates.
     QTimer::singleShot(0, container, [this]() {
+        ui_->credentialsLayout->activate();
+
         auto* scroll_bar = ui_->credentialsScrollArea->verticalScrollBar();
+
         scroll_bar->setValue(scroll_bar->maximum());
     });
+}
 }
 
 void AccountDialog::remove_credential_row(QWidget* container) {
