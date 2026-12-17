@@ -16,8 +16,10 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QVariant>
 
@@ -251,6 +253,27 @@ void AccountDialog::add_credential_row() {
         // Reset validation feedback for the newly selected type.
         row.error_label->clear();
         row.error_label->hide();
+
+        const auto type = static_cast<core::CredentialType>(row.type_combo_box->currentData().toInt());
+
+        // Only adjust scrolling when the credential row expands.
+        if (type != core::CredentialType::SecretQA) {
+            return;
+        }
+
+        // Defer scrolling until the layout geometry has updated.
+        QTimer::singleShot(0, row.container, [this, row]() {
+            // Keep the add button visible if the final row expands.
+            if (!credential_rows_.empty() && credential_rows_.back().container == row.container) {
+
+                auto* scroll_bar = ui_->credentialsScrollArea->verticalScrollBar();
+
+                scroll_bar->setValue(scroll_bar->maximum());
+            } else {
+                // Reveal the expanded row without jumping to the bottom.
+                ui_->credentialsScrollArea->ensureWidgetVisible(row.container);
+            }
+        });
     });
 
     // Update existing validation feedback when the value changes.
@@ -282,9 +305,15 @@ void AccountDialog::add_credential_row() {
     // The add button follows the final credential row.
     QWidget::setTabOrder(remove_button, ui_->addCredentialButton);
 
-    // Focus the new credential type selector for keyboard navigation.
-    // choose the credential type before entering its value.
+    // Focus the newly added credential type selector.
     type_combo_box->setFocus(Qt::TabFocusReason);
+
+    // Scroll to the bottom after the layout geometry updates,
+    // keeping the new credential and add button visible.
+    QTimer::singleShot(0, container, [this]() {
+        auto* scroll_bar = ui_->credentialsScrollArea->verticalScrollBar();
+        scroll_bar->setValue(scroll_bar->maximum());
+    });
 
     // Ensure newly added credentials are visible within the scroll area.
     ui_->credentialsScrollArea->ensureWidgetVisible(container);

@@ -188,6 +188,10 @@ void MainWindow::display_account(const core::Account& account) {
     // Store the unique identity of the selected account.
     selected_account_id_ = account.id();
 
+    // Enable actions requiring a selected account.
+    ui_->editAccountButton->setEnabled(true);
+    ui_->deleteAccountButton->setEnabled(true);
+
     // Ensure user-provided account names are interpreted as plain text.
     ui_->accountNameLabel->setTextFormat(Qt::PlainText);
 
