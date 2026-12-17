@@ -315,7 +315,6 @@ void AccountDialog::add_credential_row() {
         scroll_bar->setValue(scroll_bar->maximum());
     });
 }
-}
 
 void AccountDialog::remove_credential_row(QWidget* container) {
     // Remove the credential row from the tracked collection.
