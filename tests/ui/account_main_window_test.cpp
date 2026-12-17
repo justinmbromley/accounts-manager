@@ -10,6 +10,7 @@
 #include "MainWindow.h"
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QItemSelectionModel>
@@ -22,6 +23,7 @@
 #include <QPushButton>
 #include <QStringList>
 #include <QTimer>
+#include <QToolButton>
 #include <QWidget>
 #include <QtTest>
 
@@ -196,6 +198,15 @@ private slots:
     void account_without_credentials_test();
     void duplicate_account_names_display_correct_credentials_test();
 
+    // Account-wide credential visibility
+    void toggle_all_secrets_test();
+    void individual_visibility_synchronises_button_test();
+    void account_selection_resets_visibility_test();
+    void toggle_secrets_button_state_test();
+
+    // Credential keyboard navigation
+    void credential_tab_order_test();
+
 private:
     // Retrieves the first model index matching the supplied value and role.
     QModelIndex find_account_index(const QString& value, int role = ui::AccountListModel::NameRole) const;
@@ -223,6 +234,9 @@ private:
 
     // Model associated with the account list view.
     ui::AccountListModel* account_list_model_ = nullptr;
+
+    // Secrets view
+    QPushButton* toggle_secrets_button_ = nullptr;
 };
 
 // TEST SETUP AND CLEANUP
@@ -259,6 +273,8 @@ void AccountMainWindowTest::init() {
 
     credentials_container_ = window_->findChild<QWidget*>("scrollAreaWidgetContents");
 
+    toggle_secrets_button_ = window_->findChild<QPushButton*>("toggleSecretsButton");
+
     // Verify that the required widgets exist.
     QVERIFY(account_list_view_);
     QVERIFY(account_name_label_);
@@ -266,6 +282,7 @@ void AccountMainWindowTest::init() {
     QVERIFY(edit_account_button_);
     QVERIFY(delete_account_button_);
     QVERIFY(credentials_container_);
+    QVERIFY(toggle_secrets_button_);
 
     // Retrieve the account list model from the list view.
     account_list_model_ = qobject_cast<ui::AccountListModel*>(account_list_view_->model());
@@ -285,6 +302,7 @@ void AccountMainWindowTest::cleanup() {
     delete_account_button_ = nullptr;
     credentials_container_ = nullptr;
     account_list_model_ = nullptr;
+    toggle_secrets_button_ = nullptr;
 
     // Destroy dependencies in reverse construction order.
     window_.reset();
@@ -953,6 +971,288 @@ void AccountMainWindowTest::duplicate_account_names_display_correct_credentials_
     // Personal credentials must no longer be displayed.
     QVERIFY(!work_values.contains("user@gmail.com"));
     QVERIFY(!work_values.contains("gmailPassword"));
+}
+
+void AccountMainWindowTest::toggle_all_secrets_test() {
+    const auto index = find_account_index("Gmail");
+
+    QVERIFY(index.isValid());
+
+    const auto account_id = account_list_model_->account_id_at(index);
+
+    QVERIFY(account_id.has_value());
+
+    // Add multiple sensitive credentials to the account.
+    QVERIFY(service_->add_credential(*account_id, core::Credential{core::CredentialType::Pin, "1234"}).has_value());
+
+    QVERIFY(service_
+                ->add_credential(*account_id, core::Credential{core::CredentialType::SecretQA,
+                                                               core::SecretQA{"Favourite colour?", "Blue"}})
+                .has_value());
+
+    // Display the account.
+    account_list_view_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+
+    const auto widgets = credential_widgets();
+
+    QCOMPARE(widgets.size(), 4);
+
+    // Sensitive credentials should initially be masked.
+    int sensitive_count = 0;
+
+    for (const auto* widget : widgets) {
+        if (widget->has_secrets()) {
+            ++sensitive_count;
+            QVERIFY(!widget->has_visible_secrets());
+        }
+    }
+
+    QCOMPARE(sensitive_count, 3);
+
+    QVERIFY(toggle_secrets_button_->isEnabled());
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
+
+    // Reveal every sensitive credential.
+    toggle_secrets_button_->click();
+
+    for (const auto* widget : widgets) {
+        QCOMPARE(widget->has_visible_secrets(), widget->has_secrets());
+
+        // All fields should now be visible.
+        for (const auto* field : widget->findChildren<QLineEdit*>()) {
+            QCOMPARE(field->echoMode(), QLineEdit::Normal);
+        }
+    }
+
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Hide all"});
+
+    // Hide every sensitive credential.
+    toggle_secrets_button_->click();
+
+    for (const auto* widget : widgets) {
+        QVERIFY(!widget->has_visible_secrets());
+
+        // Only sensitive fields should be masked.
+        for (const auto* field : widget->findChildren<QLineEdit*>()) {
+            const bool sensitive = field->findChild<QAction*>("credentialVisibilityAction") != nullptr;
+
+            QCOMPARE(field->echoMode(), sensitive ? QLineEdit::Password : QLineEdit::Normal);
+        }
+    }
+
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
+}
+
+void AccountMainWindowTest::individual_visibility_synchronises_button_test() {
+    const auto index = find_account_index("Gmail");
+
+    QVERIFY(index.isValid());
+
+    account_list_view_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+
+    auto* action = credentials_container_->findChild<QAction*>("credentialVisibilityAction");
+
+    QVERIFY(action);
+
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
+
+    // Reveal a credential using its individual visibility action.
+    action->trigger();
+
+    QVERIFY(action->isChecked());
+
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Hide all"});
+
+    // Hide the credential using the master button.
+    toggle_secrets_button_->click();
+
+    QVERIFY(!action->isChecked());
+
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
+
+    // Reveal the credential using the master button.
+    toggle_secrets_button_->click();
+
+    QVERIFY(action->isChecked());
+
+    // Hide it using its individual visibility action.
+    action->trigger();
+
+    QVERIFY(!action->isChecked());
+
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
+}
+
+void AccountMainWindowTest::account_selection_resets_visibility_test() {
+    const auto gmail_index = find_account_index("Gmail");
+    const auto github_index = find_account_index("GitHub");
+
+    QVERIFY(gmail_index.isValid());
+    QVERIFY(github_index.isValid());
+
+    auto* selection_model = account_list_view_->selectionModel();
+
+    // Select Gmail and reveal its sensitive credentials.
+    selection_model->setCurrentIndex(gmail_index, QItemSelectionModel::ClearAndSelect);
+
+    toggle_secrets_button_->click();
+
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Hide all"});
+
+    // Select another account.
+    selection_model->setCurrentIndex(github_index, QItemSelectionModel::ClearAndSelect);
+
+    // GitHub contains no sensitive credentials.
+    QVERIFY(!toggle_secrets_button_->isEnabled());
+
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
+
+    // Return to the previously revealed account.
+    selection_model->setCurrentIndex(gmail_index, QItemSelectionModel::ClearAndSelect);
+
+    QVERIFY(toggle_secrets_button_->isEnabled());
+
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
+
+    // All sensitive credentials must be masked again.
+    for (const auto* widget : credential_widgets()) {
+        QVERIFY(!widget->has_visible_secrets());
+    }
+
+    const auto* action = credentials_container_->findChild<QAction*>("credentialVisibilityAction");
+
+    QVERIFY(action);
+    QVERIFY(!action->isChecked());
+
+    const auto* field = qobject_cast<QLineEdit*>(action->parent());
+
+    QVERIFY(field);
+
+    QCOMPARE(field->echoMode(), QLineEdit::Password);
+}
+
+void AccountMainWindowTest::toggle_secrets_button_state_test() {
+    auto* selection_model = account_list_view_->selectionModel();
+
+    const auto gmail_index = find_account_index("Gmail");
+    const auto github_index = find_account_index("GitHub");
+    const auto steam_index = find_account_index("Steam");
+
+    QVERIFY(gmail_index.isValid());
+    QVERIFY(github_index.isValid());
+    QVERIFY(steam_index.isValid());
+
+    // No account is initially selected.
+    QVERIFY(!toggle_secrets_button_->isEnabled());
+
+    // Gmail contains a sensitive credential.
+    selection_model->setCurrentIndex(gmail_index, QItemSelectionModel::ClearAndSelect);
+
+    QVERIFY(toggle_secrets_button_->isEnabled());
+
+    // GitHub contains only an ordinary credential.
+    selection_model->setCurrentIndex(github_index, QItemSelectionModel::ClearAndSelect);
+
+    QVERIFY(!toggle_secrets_button_->isEnabled());
+
+    // Steam contains no credentials.
+    selection_model->setCurrentIndex(steam_index, QItemSelectionModel::ClearAndSelect);
+
+    QVERIFY(!toggle_secrets_button_->isEnabled());
+
+    // Return to an account containing sensitive credentials.
+    selection_model->setCurrentIndex(gmail_index, QItemSelectionModel::ClearAndSelect);
+
+    QVERIFY(toggle_secrets_button_->isEnabled());
+
+    // Clear the current selection.
+    selection_model->clearSelection();
+
+    QVERIFY(!toggle_secrets_button_->isEnabled());
+
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
+}
+
+void AccountMainWindowTest::credential_tab_order_test() {
+    const auto index = find_account_index("Gmail");
+
+    QVERIFY(index.isValid());
+
+    const auto account_id = account_list_model_->account_id_at(index);
+
+    QVERIFY(account_id.has_value());
+
+    // Include a compound credential in the focus chain.
+    QVERIFY(service_
+                ->add_credential(*account_id, core::Credential{core::CredentialType::SecretQA,
+                                                               core::SecretQA{"Favourite colour?", "Blue"}})
+                .has_value());
+
+    // Show and activate the main window.
+    window_->show();
+    window_->activateWindow();
+
+    QVERIFY(QTest::qWaitForWindowActive(window_.get()));
+
+    // Display the selected account.
+    account_list_view_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+
+    const auto widgets = credential_widgets();
+
+    QCOMPARE(widgets.size(), 3);
+
+    auto* email_field = widgets.at(0)->findChild<QLineEdit*>("credentialValueLineEdit");
+
+    auto* password_field = widgets.at(1)->findChild<QLineEdit*>("credentialValueLineEdit");
+
+    auto* question_field = widgets.at(2)->findChild<QLineEdit*>("credentialQuestionLineEdit");
+
+    auto* answer_field = widgets.at(2)->findChild<QLineEdit*>("credentialAnswerLineEdit");
+
+    QVERIFY(email_field);
+    QVERIFY(password_field);
+    QVERIFY(question_field);
+    QVERIFY(answer_field);
+
+    // Construct the expected focus order independently of tab_widgets().
+    QList<QWidget*> expected{toggle_secrets_button_};
+
+    const QList<QLineEdit*> fields{email_field, password_field, question_field, answer_field};
+
+    for (auto* field : fields) {
+        auto* copy_button = field->parentWidget()->findChild<QToolButton*>("credentialCopyButton");
+
+        QVERIFY(copy_button);
+
+        expected.append(field);
+        expected.append(copy_button);
+    }
+
+    expected.append(delete_account_button_);
+
+    // Wait for dynamically created credential controls to become visible.
+    for (auto* tab_widget : expected) {
+        QTRY_VERIFY_WITH_TIMEOUT(tab_widget->isVisible(), 1000);
+    }
+
+    // Begin navigation at the master visibility button.
+    toggle_secrets_button_->setFocus();
+
+    QTRY_VERIFY_WITH_TIMEOUT(toggle_secrets_button_->hasFocus(), 1000);
+
+    // Verify forward keyboard navigation.
+    for (qsizetype i = 1; i < expected.size(); ++i) {
+        QTest::keyClick(expected.at(i - 1), Qt::Key_Tab);
+
+        QTRY_COMPARE_WITH_TIMEOUT(QApplication::focusWidget(), expected.at(i), 500);
+    }
+
+    // Verify reverse keyboard navigation.
+    for (qsizetype i = expected.size() - 1; i > 0; --i) {
+        QTest::keyClick(expected.at(i), Qt::Key_Backtab, Qt::ShiftModifier);
+
+        QTRY_COMPARE_WITH_TIMEOUT(QApplication::focusWidget(), expected.at(i - 1), 500);
+    }
 }
 
 QTEST_MAIN(AccountMainWindowTest)

@@ -171,11 +171,28 @@
                                     </layout>
                                 </item>
                                 <item>
-                                    <widget class="QLabel" name="credentialsHeadingLabel">
-                                        <property name="text">
-                                            <string>Account credentials</string>
-                                        </property>
-                                    </widget>
+                                    <layout class="QHBoxLayout" name="credentialsHeaderLayout" stretch="1,0">
+                                        <item>
+                                            <widget class="QLabel" name="credentialsHeadingLabel">
+                                                <property name="text">
+                                                    <string>Account credentials</string>
+                                                </property>
+                                            </widget>
+                                        </item>
+                                        <item>
+                                            <widget class="QPushButton" name="toggleSecretsButton">
+                                                <property name="enabled">
+                                                    <bool>false</bool>
+                                                </property>
+                                                <property name="text">
+                                                    <string>Show all</string>
+                                                </property>
+                                                <property name="flat">
+                                                    <bool>true</bool>
+                                                </property>
+                                            </widget>
+                                        </item>
+                                    </layout>
                                 </item>
                                 <item>
                                     <widget class="Line" name="accountHeaderSeparator">

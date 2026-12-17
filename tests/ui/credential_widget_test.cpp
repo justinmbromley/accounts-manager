@@ -7,6 +7,7 @@
 #include <QClipboard>
 #include <QLabel>
 #include <QLineEdit>
+#include <QSignalSpy>
 #include <QToolButton>
 #include <QtTest>
 
@@ -44,6 +45,14 @@ private slots:
     void secret_qa_visibility_test();
     void secret_qa_copy_question_test();
     void secret_qa_copy_answer_test();
+
+    // Account-wide credential visibility
+    void set_secrets_visible_test();
+    void non_sensitive_visibility_unchanged_test();
+
+    // Keyboard navigation
+    void string_credential_tab_widgets_test();
+    void secret_qa_tab_widgets_test();
 };
 
 // ORDINARY CREDENTIAL DISPLAY
@@ -159,6 +168,14 @@ void CredentialWidgetTest::displays_secret_qa_test() {
 
     // The question itself should remain visible.
     QCOMPARE(question_field->echoMode(), QLineEdit::Normal);
+
+    // Both fields should belong to the same security Q&A group.
+    const auto* group = widget.findChild<QWidget*>("secretQAGroup");
+
+    QVERIFY(group);
+
+    QVERIFY(group->isAncestorOf(question_field));
+    QVERIFY(group->isAncestorOf(answer_field));
 }
 
 void CredentialWidgetTest::secret_qa_answer_is_masked_test() {
@@ -197,6 +214,10 @@ void CredentialWidgetTest::invalid_credential_test() {
 
     // Verify that an appropriate fallback message is displayed.
     QCOMPARE(label->text(), QString{"Invalid credential"});
+
+    QVERIFY(widget.tab_widgets().isEmpty());
+    QVERIFY(!widget.has_secrets());
+    QVERIFY(!widget.has_visible_secrets());
 }
 
 // CREDENTIAL VISIBILITY
@@ -467,6 +488,131 @@ void CredentialWidgetTest::secret_qa_copy_answer_test() {
 
     // Copying should not affect answer visibility.
     QCOMPARE(answer_field->echoMode(), QLineEdit::Password);
+}
+
+void CredentialWidgetTest::set_secrets_visible_test() {
+    const core::Credential credential{core::CredentialType::Password, QString{"examplePassword"}};
+
+    ui::CredentialWidget widget{credential};
+
+    const auto* field = widget.findChild<QLineEdit*>("credentialValueLineEdit");
+
+    QVERIFY(field);
+
+    QSignalSpy spy(&widget, &ui::CredentialWidget::visibility_changed);
+
+    QVERIFY(spy.isValid());
+
+    // Sensitive credentials should initially be masked.
+    QVERIFY(widget.has_secrets());
+    QVERIFY(!widget.has_visible_secrets());
+
+    QCOMPARE(field->echoMode(), QLineEdit::Password);
+
+    // Reveal the sensitive credential programmatically.
+    widget.set_secrets_visible(true);
+
+    QVERIFY(widget.has_visible_secrets());
+    QCOMPARE(field->echoMode(), QLineEdit::Normal);
+    QCOMPARE(field->displayText(), QString{"examplePassword"});
+    QCOMPARE(spy.count(), 1);
+
+    // Setting the same visibility should not emit another signal.
+    widget.set_secrets_visible(true);
+
+    QCOMPARE(spy.count(), 1);
+
+    // Restore masking.
+    widget.set_secrets_visible(false);
+
+    QVERIFY(!widget.has_visible_secrets());
+    QCOMPARE(field->echoMode(), QLineEdit::Password);
+    QCOMPARE(spy.count(), 2);
+
+    // The underlying credential must remain unchanged.
+    QCOMPARE(field->text(), QString{"examplePassword"});
+    QVERIFY(field->isReadOnly());
+}
+
+void CredentialWidgetTest::non_sensitive_visibility_unchanged_test() {
+    const core::Credential credential{core::CredentialType::Email, QString{"user@example.com"}};
+
+    ui::CredentialWidget widget{credential};
+
+    const auto* field = widget.findChild<QLineEdit*>("credentialValueLineEdit");
+
+    QVERIFY(field);
+
+    QSignalSpy spy(&widget, &ui::CredentialWidget::visibility_changed);
+
+    QVERIFY(spy.isValid());
+
+    // Ordinary credentials do not contain sensitive values.
+    QVERIFY(!widget.has_secrets());
+    QVERIFY(!widget.has_visible_secrets());
+
+    // Visibility requests should have no effect.
+    widget.set_secrets_visible(true);
+    widget.set_secrets_visible(false);
+
+    QCOMPARE(field->echoMode(), QLineEdit::Normal);
+    QCOMPARE(field->displayText(), QString{"user@example.com"});
+
+    QVERIFY(!widget.has_visible_secrets());
+
+    // No visibility changes should have been reported.
+    QCOMPARE(spy.count(), 0);
+}
+
+void CredentialWidgetTest::string_credential_tab_widgets_test() {
+    const core::Credential credential{core::CredentialType::Password, QString{"examplePassword"}};
+
+    ui::CredentialWidget widget{credential};
+
+    auto* field = widget.findChild<QLineEdit*>("credentialValueLineEdit");
+
+    auto* copy_button = widget.findChild<QToolButton*>("credentialCopyButton");
+
+    QVERIFY(field);
+    QVERIFY(copy_button);
+
+    const QList<QWidget*> expected{field, copy_button};
+
+    // Verify the intended keyboard navigation order.
+    QCOMPARE(widget.tab_widgets(), expected);
+
+    // Both controls must support keyboard focus.
+    QCOMPARE(field->focusPolicy(), Qt::StrongFocus);
+    QCOMPARE(copy_button->focusPolicy(), Qt::StrongFocus);
+}
+
+void CredentialWidgetTest::secret_qa_tab_widgets_test() {
+    const core::Credential credential{core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"}};
+
+    ui::CredentialWidget widget{credential};
+
+    auto* question_field = widget.findChild<QLineEdit*>("credentialQuestionLineEdit");
+
+    auto* answer_field = widget.findChild<QLineEdit*>("credentialAnswerLineEdit");
+
+    QVERIFY(question_field);
+    QVERIFY(answer_field);
+
+    auto* question_copy_button = question_field->parentWidget()->findChild<QToolButton*>("credentialCopyButton");
+
+    auto* answer_copy_button = answer_field->parentWidget()->findChild<QToolButton*>("credentialCopyButton");
+
+    QVERIFY(question_copy_button);
+    QVERIFY(answer_copy_button);
+
+    // Verify that the related fields are navigated in order.
+    const QList<QWidget*> expected{question_field, question_copy_button, answer_field, answer_copy_button};
+
+    QCOMPARE(widget.tab_widgets(), expected);
+
+    for (const auto* tab_widget : widget.tab_widgets()) {
+        QCOMPARE(tab_widget->focusPolicy(), Qt::StrongFocus);
+    }
 }
 
 QTEST_MAIN(CredentialWidgetTest)
