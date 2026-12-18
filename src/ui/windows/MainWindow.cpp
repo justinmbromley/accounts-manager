@@ -9,6 +9,7 @@
 #include "ui_MainWindow.h"
 
 #include <QAbstractItemView>
+#include <QCloseEvent>
 #include <QIcon>
 #include <QItemSelectionModel>
 #include <QKeySequence>
@@ -16,6 +17,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QShortcut>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 
 #include <exception>
@@ -31,19 +33,14 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
 
     ui_->setupUi(this);
 
-    // Navigate through credential fields rather than the scroll area itself.
+    // LAYOUT
+    ui_->mainSplitter->setSizes({330, 660});
     ui_->credentialsScrollArea->setFocusPolicy(Qt::NoFocus);
 
-    // CREDENTIAL LAYOUT
-    // Arrange credential widgets vertically at the top of the details panel.
     credentials_layout_ = new QVBoxLayout(ui_->scrollAreaWidgetContents);
     credentials_layout_->setAlignment(Qt::AlignTop);
 
-    // Set the initial splitter proportions.
-    ui_->mainSplitter->setSizes({330, 660});
-
     // ACCOUNT LIST
-    // Configure the account list model and selection behaviour.
     account_list_model_ = new AccountListModel(this);
 
     ui_->accountListView->setModel(account_list_model_);
@@ -52,34 +49,42 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     // ACCOUNT SELECTION
     auto* selection_model = ui_->accountListView->selectionModel();
 
-    // Display the selected account or clear the details if none is selected.
     connect(selection_model, &QItemSelectionModel::selectionChanged, this, [this, selection_model]() {
         const auto indices = selection_model->selectedIndexes();
 
         on_account_selected(indices.isEmpty() ? QModelIndex{} : indices.front());
     });
 
-    // Clear outdated details whenever the account list is reset.
+    // Clear outdated account details whenever the model is reset.
     connect(account_list_model_, &QAbstractItemModel::modelReset, this, &MainWindow::clear_account_details);
 
-    // ACCOUNT CREATION
+    // ACCOUNT ACTIONS
     connect(ui_->addAccountButton, &QPushButton::clicked, this, &MainWindow::add_account);
+    connect(ui_->editAccountButton, &QPushButton::clicked, this, &MainWindow::edit_account);
+    connect(ui_->saveAccountButton, &QPushButton::clicked, this, &MainWindow::save_account);
+    connect(ui_->cancelEditButton, &QPushButton::clicked, this, &MainWindow::cancel_edit);
 
-    // Allow Enter and Return to activate the focused add account button.
+    // CREDENTIAL VISIBILITY
+    connect(ui_->toggleSecretsButton, &QPushButton::clicked, this, &MainWindow::toggle_secrets_visibility);
+
+    // KEYBOARD SHORTCUTS
+    // Activate the focused add account button with Enter or Return.
     auto* add_account_shortcut = new QShortcut(ui_->addAccountButton);
-
     add_account_shortcut->setKeys({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
-
     add_account_shortcut->setContext(Qt::WidgetShortcut);
     add_account_shortcut->setAutoRepeat(false);
 
     connect(add_account_shortcut, &QShortcut::activated, ui_->addAccountButton, &QPushButton::click);
 
-    // CREDENTIAL VISIBILITY
-    // Toggle all sensitive credentials belonging to the selected account.
-    connect(ui_->toggleSecretsButton, &QPushButton::clicked, this, &MainWindow::toggle_secrets_visibility);
+    // Allow Ctrl+S to save changes while editing.
+    auto* save_shortcut = new QShortcut(QKeySequence::Save, ui_->editPage);
+    save_shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    save_shortcut->setAutoRepeat(false);
+
+    connect(save_shortcut, &QShortcut::activated, this, &MainWindow::save_account);
 
     // INITIAL STATE
+    set_edit_mode(false);
     clear_account_details();
     refresh_accounts();
 }
@@ -124,8 +129,118 @@ void MainWindow::add_account() {
     }
 }
 
+// ACCOUNT EDITING
+void MainWindow::edit_account() {
+    // Prevent editing without a selected account.
+    if (!selected_account_id_ || editing_account_id_) {
+        return;
+    }
+
+    try {
+        // Retrieve the latest account information.
+        const auto account = service_.find_account_by_id(*selected_account_id_);
+
+        if (!account) {
+            clear_account_details();
+
+            QMessageBox::warning(this, "Account retrieval failed", "The selected account no longer exists.");
+
+            return;
+        }
+
+        // Populate the editor with the existing account.
+        ui_->accountEditor->set_account(*account);
+
+        // Preserve the identity of the account being edited.
+        editing_account_id_ = account->id();
+
+        // Hide any previously revealed credentials.
+        const auto widgets =
+            ui_->scrollAreaWidgetContents->findChildren<CredentialWidget*>(QString{}, Qt::FindDirectChildrenOnly);
+
+        for (auto* widget : widgets) {
+            widget->set_secrets_visible(false);
+        }
+
+        update_visibility_button();
+
+        // Display the editor.
+        set_edit_mode(true);
+
+        ui_->accountEditor->focus_account_name();
+
+    } catch (const std::exception&) {
+        QMessageBox::critical(this, "Account retrieval failed",
+                              "An unexpected error occurred while loading "
+                              "the account for editing.");
+    }
+}
+
+void MainWindow::save_account() {
+    // Ensure an account is currently being edited.
+    if (!editing_account_id_) {
+        return;
+    }
+
+    // Validate the entered account information.
+    if (!ui_->accountEditor->validate()) {
+        return;
+    }
+
+    // Preserve the account identity before refreshing the model.
+    const auto account_id = *editing_account_id_;
+
+    try {
+        // Persist the updated account through the service.
+        const auto result =
+            service_.update_account(account_id, ui_->accountEditor->account_name(), ui_->accountEditor->credentials());
+
+        // Preserve the editor's contents if saving fails.
+        if (!result) {
+            QMessageBox::warning(this, "Account update failed", "Unable to update the account.");
+
+            return;
+        }
+
+    } catch (const std::exception&) {
+        QMessageBox::critical(this, "Account update failed",
+                              "An unexpected error occurred while updating "
+                              "the account.");
+
+        return;
+    }
+
+    // Clear the editing state after successful persistence.
+    editing_account_id_.reset();
+
+    // Remove the previous editor contents.
+    ui_->accountEditor->clear();
+
+    // Return to the account details page.
+    set_edit_mode(false);
+
+    try {
+        // Refresh summaries and restore the selected account.
+        refresh_accounts();
+        select_account(account_id);
+
+    } catch (const std::exception&) {
+        // Prevent outdated information from remaining visible.
+        clear_account_details();
+
+        QMessageBox::warning(this, "Account list refresh failed",
+                             "The account was updated, but the account list "
+                             "could not be refreshed.");
+    }
+}
+
 // ACCOUNT SELECTION
 void MainWindow::on_account_selected(const QModelIndex& index) {
+    // Do not replace the displayed account during editing.
+    if (editing_account_id_) {
+        return;
+    }
+
     // Retrieve the unique identifier of the selected account.
     const auto account_id = account_list_model_->account_id_at(index);
 
@@ -158,22 +273,61 @@ void MainWindow::on_account_selected(const QModelIndex& index) {
     }
 }
 
-// ACCOUNT LIST MANAGEMENT
-
-void MainWindow::refresh_accounts() {
-    // Retrieve all accounts through the account service.
-    const auto accounts = service_.list_accounts();
-
-    // Convert the accounts into summaries for presentation.
-    std::vector<core::AccountSummary> summaries;
-    summaries.reserve(accounts.size());
-
-    for (const auto& account : accounts) {
-        summaries.push_back(core::to_account_summary(account));
+void MainWindow::cancel_edit() {
+    if (!editing_account_id_) {
+        return;
     }
+
+    // Discard all unsaved changes.
+    editing_account_id_.reset();
+
+    ui_->accountEditor->clear();
+
+    // Restore the original account details page.
+    set_edit_mode(false);
+
+    ui_->editAccountButton->setFocus(Qt::OtherFocusReason);
+}
+
+void MainWindow::set_edit_mode(bool editing) {
+    // Prevent navigation and account creation during editing.
+    ui_->accountListPanel->setEnabled(!editing);
+
+    // Switch between the account viewer and editor.
+    ui_->accountDetailsStack->setCurrentWidget(editing ? ui_->editPage : ui_->viewPage);
+}
+
+// ACCOUNT LIST MANAGEMENT
+void MainWindow::refresh_accounts() {
+    // Retrieve account summaries without loading unnecessary credentials.
+    auto summaries = service_.find_accounts_by_name(QString{});
 
     // Replace the account summaries displayed by the model.
     account_list_model_->set_accounts(std::move(summaries));
+}
+
+void MainWindow::select_account(const core::AccountId& id) {
+    // Locate the account using its unique identity.
+    for (int row = 0; row < account_list_model_->rowCount(); ++row) {
+
+        const auto index = account_list_model_->index(row, 0);
+        const auto account_id = account_list_model_->account_id_at(index);
+
+        if (!account_id || *account_id != id) {
+            continue;
+        }
+
+        // Restore the account selection.
+        ui_->accountListView->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+
+        // Ensure the selected account is visible.
+        ui_->accountListView->scrollTo(index);
+
+        return;
+    }
+
+    // Clear the details if the account could not be located.
+    clear_account_details();
 }
 
 void MainWindow::display_account(const core::Account& account) {
@@ -231,7 +385,6 @@ void MainWindow::display_account(const core::Account& account) {
 }
 
 // CREDENTIAL VISIBILITY
-
 void MainWindow::toggle_secrets_visibility() {
     // Retrieve the credential widgets belonging to the selected account.
     const auto widgets =
@@ -311,6 +464,22 @@ void MainWindow::clear_credentials() {
 
     // Reset the master visibility button.
     update_visibility_button();
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    // Confirm before discarding an active editing session.
+    if (editing_account_id_) {
+        const auto result =
+            QMessageBox::question(this, "Discard changes?", "Any unsaved changes will be lost. Close the application?",
+                                  QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
+
+        if (result != QMessageBox::Discard) {
+            event->ignore();
+            return;
+        }
+    }
+
+    QMainWindow::closeEvent(event);
 }
 
 } // namespace ui

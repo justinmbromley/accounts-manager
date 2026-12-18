@@ -13,6 +13,10 @@ add_library(accounts_ui STATIC
 
     widgets/CredentialWidget.h
     widgets/CredentialWidget.cpp
+
+    widgets/AccountEditor.h
+    widgets/AccountEditor.cpp
+    widgets/AccountEditor.ui
 )
 
 set_target_properties(accounts_ui PROPERTIES
