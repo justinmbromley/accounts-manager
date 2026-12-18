@@ -30,7 +30,7 @@ public:
 
     // UPDATE
     std::expected<void, UpdateAccountError> update_account(const AccountId& id, const QString& name,
-                                                           std::vector<Credential> credentials);
+                                                           const std::vector<Credential>& credentials);
     // DELETE
     std::expected<void, DeleteAccountError> delete_account(const AccountId& id);
 

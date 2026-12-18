@@ -48,7 +48,7 @@ std::vector<Account> AccountService::list_accounts() const { return repository_.
 
 // UPDATE
 std::expected<void, UpdateAccountError> AccountService::update_account(const AccountId& id, const QString& name,
-                                                                       std::vector<Credential> credentials) {
+                                                                       const std::vector<Credential>& credentials) {
     // Validate the supplied account name.
     if (!is_valid_account_name(name)) {
         return std::unexpected(UpdateAccountError::EmptyName);
