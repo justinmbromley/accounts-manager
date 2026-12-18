@@ -215,7 +215,7 @@ void CredentialWidgetTest::invalid_credential_test() {
     // Verify that an appropriate fallback message is displayed.
     QCOMPARE(label->text(), QString{"Invalid credential"});
 
-    QVERIFY(widget.tab_widgets().isEmpty());
+    QVERIFY(widget.tab_widgets().empty());
     QVERIFY(!widget.has_secrets());
     QVERIFY(!widget.has_visible_secrets());
 }
@@ -576,7 +576,7 @@ void CredentialWidgetTest::string_credential_tab_widgets_test() {
     QVERIFY(field);
     QVERIFY(copy_button);
 
-    const QList<QWidget*> expected{field, copy_button};
+    const std::vector<QWidget*> expected{field, copy_button};
 
     // Verify the intended keyboard navigation order.
     QCOMPARE(widget.tab_widgets(), expected);
@@ -606,7 +606,7 @@ void CredentialWidgetTest::secret_qa_tab_widgets_test() {
     QVERIFY(answer_copy_button);
 
     // Verify that the related fields are navigated in order.
-    const QList<QWidget*> expected{question_field, question_copy_button, answer_field, answer_copy_button};
+    std::vector<QWidget*> expected{question_field, question_copy_button, answer_field, answer_copy_button};
 
     QCOMPARE(widget.tab_widgets(), expected);
 
