@@ -14,16 +14,6 @@ Account::Account(QString name, std::vector<Credential> credentials) :
     Q_ASSERT(!name_.isEmpty());
 }
 
-Account::Account(AccountId id, QString name, std::vector<Credential> credentials, QDateTime created_at,
-                 QDateTime updated_at) :
-    id_(std::move(id)),
-    name_(std::move(name)),
-    credentials_(std::move(credentials)),
-    created_at_(std::move(created_at)),
-    updated_at_(std::move(updated_at)) {
-    Q_ASSERT(!name_.isEmpty());
-}
-
 // ACCOUNT RESTORATION
 Account Account::restore(AccountId id, QString name, std::vector<Credential> credentials, QDateTime created_at,
                          QDateTime updated_at) {
@@ -33,55 +23,21 @@ Account Account::restore(AccountId id, QString name, std::vector<Credential> cre
 }
 
 // METHODS
-void Account::update_name(const QString& name) {
-    Q_ASSERT(!name.isEmpty());
-
-    name_ = name;
-    touch();
-}
-
-// CREDENTIAL METHODS
-void Account::add_credential(Credential credential) {
-    credentials_.push_back(std::move(credential));
-    touch();
-}
-
-bool Account::update_credential(const CredentialId& credential_id, const Credential& updated_credential) {
-    for (auto& credential : credentials_) {
-        if (credential.id == credential_id) {
-            credential = updated_credential;
-            touch();
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool Account::remove_credential(const CredentialId& credential_id) {
-    for (auto it = credentials_.begin(); it != credentials_.end(); ++it) {
-        if (it->id == credential_id) {
-            credentials_.erase(it);
-            touch();
-            return true;
-        }
-    }
-
-    return false;
-}
-
-std::optional<Credential> Account::find_credential(const CredentialId& credential_id) const {
-    for (const auto& credential : credentials_) {
-        if (credential.id == credential_id) {
-            return credential;
-        }
-    }
-
-    return std::nullopt;
-}
+void Account::update_details(const QString& name, const std::vector<Credential>& credentials) {}
 
 // PRIVATE METHODS
 void Account::touch() noexcept { updated_at_ = QDateTime::currentDateTimeUtc(); }
+
+// Private constructor
+Account::Account(AccountId id, QString name, std::vector<Credential> credentials, QDateTime created_at,
+                 QDateTime updated_at) :
+    id_(std::move(id)),
+    name_(std::move(name)),
+    credentials_(std::move(credentials)),
+    created_at_(std::move(created_at)),
+    updated_at_(std::move(updated_at)) {
+    Q_ASSERT(!name_.isEmpty());
+}
 
 // GETTERS
 const AccountId& Account::id() const noexcept { return id_; }

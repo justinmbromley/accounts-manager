@@ -754,18 +754,16 @@ void SqliteAccountRepositoryTest::update_account_success_test() {
     insert_account(gmail);
     QVERIFY(does_account_exist(gmail.id()));
 
-    const core::Credential email{core::CredentialType::Email, "user@example.com"};
+    const QString new_name = "Personal Gmail";
 
-    const core::Credential password{core::CredentialType::Password, "examplePassword"};
-
-    const core::Credential secret_qa{core::CredentialType::SecretQA,
-                                     core::SecretQA{"What is your favourite colour?", "Blue"}};
+    const std::vector<core::Credential> new_credentials{
+        core::Credential{core::CredentialType::Email, "user@example.com"},
+        core::Credential{core::CredentialType::Password, "examplePassword"},
+        core::Credential{core::CredentialType::SecretQA, core::SecretQA{"What is your favourite colour?", "Blue"}},
+    };
 
     // Modify the account.
-    gmail.update_name("Personal Gmail");
-    gmail.add_credential(email);
-    gmail.add_credential(password);
-    gmail.add_credential(secret_qa);
+    gmail.update_details(new_name, new_credentials);
 
     // Method under test.
     const auto result = repository.update(gmail);
@@ -776,14 +774,14 @@ void SqliteAccountRepositoryTest::update_account_success_test() {
     const auto persisted_account = retrieve_account(gmail.id());
 
     QCOMPARE(persisted_account.id(), gmail.id());
-    QCOMPARE(persisted_account.name(), gmail.name());
+    QCOMPARE(persisted_account.name(), new_name);
     QCOMPARE(persisted_account.created_at(), gmail.created_at());
     QCOMPARE(persisted_account.updated_at(), gmail.updated_at());
 
     // Verify that all credentials were persisted.
     const auto persisted_credentials = retrieve_credentials(gmail.id());
 
-    QCOMPARE(persisted_credentials, gmail.credentials());
+    QCOMPARE(persisted_credentials, new_credentials);
 }
 
 void SqliteAccountRepositoryTest::update_account_not_found_test() {
@@ -822,9 +820,12 @@ void SqliteAccountRepositoryTest::update_account_rollback_test() {
 
     auto modified = original;
 
-    modified.update_name("Personal Gmail");
+    // Preserve the existing credentials and introduce a failing credential.
+    auto new_credentials = original.credentials();
 
-    modified.add_credential(core::Credential{core::CredentialType::Password, "force-rollback"});
+    new_credentials.emplace_back(core::CredentialType::Password, "force-rollback");
+
+    modified.update_details("Personal Gmail", std::move(new_credentials));
 
     // Method under test.
     QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(repository.update(modified)));

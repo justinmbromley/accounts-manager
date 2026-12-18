@@ -29,19 +29,10 @@ public:
     std::vector<Account> list_accounts() const;
 
     // UPDATE
-    std::expected<void, UpdateAccountError> update_account_name(const AccountId& id, const QString& name);
-
+    std::expected<void, UpdateAccountError> update_account(const AccountId& id, const QString& name,
+                                                           std::vector<Credential> credentials);
     // DELETE
     std::expected<void, DeleteAccountError> delete_account(const AccountId& id);
-
-    // CREDENTIALS
-    std::expected<CredentialId, UpdateAccountError> add_credential(const AccountId& id, const Credential& credential);
-
-    std::expected<void, UpdateAccountError>
-    update_credential(const AccountId& account_id, const CredentialId& credential_id, const Credential& credential);
-
-    std::expected<void, UpdateAccountError> remove_credential(const AccountId& account_id,
-                                                              const CredentialId& credential_id);
 
 private:
     AccountRepository& repository_;

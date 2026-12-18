@@ -982,13 +982,20 @@ void AccountMainWindowTest::toggle_all_secrets_test() {
 
     QVERIFY(account_id.has_value());
 
-    // Add multiple sensitive credentials to the account.
-    QVERIFY(service_->add_credential(*account_id, core::Credential{core::CredentialType::Pin, "1234"}).has_value());
+    // Retrieve the existing account.
+    const auto account = service_->find_account_by_id(*account_id);
 
-    QVERIFY(service_
-                ->add_credential(*account_id, core::Credential{core::CredentialType::SecretQA,
-                                                               core::SecretQA{"Favourite colour?", "Blue"}})
-                .has_value());
+    QVERIFY(account.has_value());
+
+    // Preserve the existing credentials.
+    auto credentials = account->credentials();
+
+    // Add multiple sensitive credentials to the account.
+    credentials.emplace_back(core::CredentialType::Pin, "1234");
+
+    credentials.emplace_back(core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"});
+
+    QVERIFY(service_->update_account(*account_id, account->name(), credentials).has_value());
 
     // Display the account.
     account_list_view_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
@@ -1182,11 +1189,17 @@ void AccountMainWindowTest::credential_tab_order_test() {
 
     QVERIFY(account_id.has_value());
 
+    const auto account = service_->find_account_by_id(*account_id);
+
+    QVERIFY(account.has_value());
+
+    // Preserve the existing credentials.
+    auto credentials = account->credentials();
+
     // Include a compound credential in the focus chain.
-    QVERIFY(service_
-                ->add_credential(*account_id, core::Credential{core::CredentialType::SecretQA,
-                                                               core::SecretQA{"Favourite colour?", "Blue"}})
-                .has_value());
+    credentials.emplace_back(core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"});
+
+    QVERIFY(service_->update_account(*account_id, account->name(), credentials).has_value());
 
     // Show and activate the main window.
     window_->show();
@@ -1254,7 +1267,6 @@ void AccountMainWindowTest::credential_tab_order_test() {
         QTRY_COMPARE_WITH_TIMEOUT(QApplication::focusWidget(), expected.at(i - 1), 500);
     }
 }
-
 QTEST_MAIN(AccountMainWindowTest)
 
 #include "account_main_window_test.moc"
