@@ -49,11 +49,28 @@ std::vector<Account> AccountService::list_accounts() const { return repository_.
 // UPDATE
 std::expected<void, UpdateAccountError> AccountService::update_account(const AccountId& id, const QString& name,
                                                                        std::vector<Credential> credentials) {
-    Q_UNUSED(id);
-    Q_UNUSED(name);
-    Q_UNUSED(credentials);
+    // Validate the supplied account name.
+    if (!is_valid_account_name(name)) {
+        return std::unexpected(UpdateAccountError::EmptyName);
+    }
 
-    return {};
+    // Ensure all supplied credentials satisfy the validation rules.
+    if (!are_valid_credentials(credentials)) {
+        return std::unexpected(UpdateAccountError::InvalidCredential);
+    }
+
+    // Retrieve the account to be updated.
+    auto account = repository_.find_by_id(id);
+
+    if (!account) {
+        return std::unexpected(UpdateAccountError::NotFound);
+    }
+
+    // Update the account using the normalised name and supplied credentials.
+    account->update_details(name.trimmed(), credentials);
+
+    // Persist the updated account through the repository.
+    return repository_.update(*account);
 }
 
 // DELETE

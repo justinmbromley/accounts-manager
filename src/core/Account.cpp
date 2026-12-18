@@ -23,7 +23,21 @@ Account Account::restore(AccountId id, QString name, std::vector<Credential> cre
 }
 
 // METHODS
-void Account::update_details(const QString& name, const std::vector<Credential>& credentials) {}
+void Account::update_details(const QString& name, const std::vector<Credential>& credentials) {
+    Q_ASSERT(!name.trimmed().isEmpty());
+
+    // Avoid updating the modification timestamp if nothing has changed.
+    if (name_ == name && credentials_ == credentials) {
+        return;
+    }
+
+    // Replace the account's editable details.
+    name_ = name;
+    credentials_ = credentials;
+
+    // Update the modification timestamp.
+    touch();
+}
 
 // PRIVATE METHODS
 void Account::touch() noexcept { updated_at_ = QDateTime::currentDateTimeUtc(); }
