@@ -1,83 +1,71 @@
-# Account list model tests
-qt_add_executable(test_account_list_model
-    account_list_model_test.cpp
+function(add_ui_test target source)
+    qt_add_executable(${target}
+        ${source}
+    )
+
+    target_link_libraries(${target}
+        PRIVATE
+            Qt6::Test
+            Qt6::Widgets
+            accounts_ui
+            ${ARGN}
+    )
+
+    add_test(
+        NAME ${target}
+        COMMAND ${target}
+    )
+
+    set_tests_properties(${target}
+        PROPERTIES
+            ENVIRONMENT
+                "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion"
+            ENVIRONMENT_MODIFICATION
+                "QT_QPA_PLATFORMTHEME=unset:"
+            TIMEOUT 15
+    )
+endfunction()
+
+# MODELS
+add_ui_test(test_account_list_model
+    model/account_list_model_test.cpp
+    accounts_core
 )
 
-target_link_libraries(test_account_list_model
-    PRIVATE
-        Qt6::Test
-        accounts_ui
+# DIALOGS
+add_ui_test(test_account_dialog
+    dialogs/account_dialog_test.cpp
 )
 
-add_test(
-    NAME test_account_list_model
-    COMMAND test_account_list_model
+# EDITORS
+add_ui_test(test_account_editor
+    editors/account_editor_test.cpp
+    accounts_core
 )
 
-# Account dialog tests
-qt_add_executable(test_account_dialog
-    account_dialog_test.cpp
+add_ui_test(test_credential_editor
+    editors/credential_editor_test.cpp
+    accounts_core
 )
 
-target_link_libraries(test_account_dialog
-    PRIVATE
-        Qt6::Test
-        accounts_ui
+add_ui_test(test_credential_list_editor
+    editors/credential_list_editor_test.cpp
+    accounts_core
 )
 
-add_test(
-    NAME test_account_dialog
-    COMMAND test_account_dialog
+# WIDGETS
+add_ui_test(test_credential_widget
+    widgets/credential_widget_test.cpp
+    accounts_core
 )
 
-# Account main window tests
-qt_add_executable(test_account_main_window
-    account_main_window_test.cpp
+add_ui_test(test_secret_edit
+    widgets/secret_edit_test.cpp
 )
 
-target_link_libraries(test_account_main_window
-    PRIVATE
-        Qt6::Test
-        Qt6::Widgets
-        accounts_core
-        accounts_data
-        accounts_ui
-)
-
-add_test(
-    NAME test_account_main_window
-    COMMAND test_account_main_window
-)
-
-# Credential widget tests
-qt_add_executable(test_credential_widget
-    credential_widget_test.cpp
-)
-
-target_link_libraries(test_credential_widget
-    PRIVATE
-        Qt6::Test
-        Qt6::Widgets
-        accounts_ui
-        accounts_core
-)
-
-add_test(
-    NAME test_credential_widget
-    COMMAND test_credential_widget
-)
-
-# Configure a consistent, headless environment for GUI tests.
-set_tests_properties(
-    test_account_list_model
-    test_account_dialog
-    test_account_main_window
-    test_credential_widget
-
-    PROPERTIES
-        ENVIRONMENT
-            "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion"
-        ENVIRONMENT_MODIFICATION
-            "QT_QPA_PLATFORMTHEME=unset:"
-        TIMEOUT 15
+# WINDOWS
+add_ui_test(test_account_main_window
+    windows/account_main_window_test.cpp
+    accounts_core
+    accounts_data
 )

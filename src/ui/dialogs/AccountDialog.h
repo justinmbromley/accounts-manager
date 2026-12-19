@@ -73,6 +73,8 @@ private:
         QAction* visibility_action;
         QAction* answer_visibility_action;
         QLabel* error_label;
+
+        core::CredentialId id{};
     };
 
     /**

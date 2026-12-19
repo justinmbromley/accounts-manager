@@ -5,7 +5,6 @@
 
 #include <QDateTime>
 #include <QString>
-#include <optional>
 #include <qdatetime.h>
 #include <vector>
 
@@ -13,21 +12,16 @@ namespace core {
 
 class Account {
 public:
-    // Constructors
+    // CONSTRUCTORS
     explicit Account(QString name, std::vector<Credential> credentials = {});
 
     // Restoring an account
     static Account restore(AccountId id, QString name, std::vector<Credential> credentials, QDateTime created_at,
                            QDateTime updated_at);
 
-    // Methods
-    void update_name(const QString& name);
-
-    // Credential methods
-    void add_credential(Credential credential);
-    bool update_credential(const CredentialId& credential_id, const Credential& updated_credential);
-    bool remove_credential(const CredentialId& credential_id);
-    std::optional<Credential> find_credential(const CredentialId& credential_id) const;
+    // METHODS
+    // Update account details
+    void update_details(const QString& name, const std::vector<Credential>& creentials);
 
     // Getters
     const AccountId& id() const noexcept;

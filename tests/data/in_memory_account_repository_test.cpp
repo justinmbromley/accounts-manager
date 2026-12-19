@@ -154,13 +154,14 @@ void InMemoryAccountRepositoryTest::update_account_success_test() {
 
     QVERIFY(repository.add(account).has_value());
 
-    const core::Credential email{core::CredentialType::Email, "user@example.com"};
+    const QString new_name = "Personal Gmail";
 
-    const core::Credential password{core::CredentialType::Password, "password"};
+    const std::vector<core::Credential> new_credentials{
+        core::Credential{core::CredentialType::Email, "user@example.com"},
+        core::Credential{core::CredentialType::Password, "password"},
+    };
 
-    account.update_name("Personal Gmail");
-    account.add_credential(email);
-    account.add_credential(password);
+    account.update_details(new_name, new_credentials);
 
     const auto result = repository.update(account);
 
@@ -169,10 +170,8 @@ void InMemoryAccountRepositoryTest::update_account_success_test() {
     const auto found_account = repository.find_by_id(account.id());
 
     QVERIFY(found_account.has_value());
-    QCOMPARE(found_account->name(), "Personal Gmail");
-    QCOMPARE(found_account->credentials().size(), std::size_t{2});
-    QCOMPARE(found_account->credentials().at(0), email);
-    QCOMPARE(found_account->credentials().at(1), password);
+    QCOMPARE(found_account->name(), new_name);
+    QCOMPARE(found_account->credentials(), new_credentials);
 }
 
 void InMemoryAccountRepositoryTest::update_account_not_found_test() {

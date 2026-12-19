@@ -11,13 +11,28 @@ add_library(accounts_ui STATIC
     dialogs/AccountDialog.h
     dialogs/AccountDialog.ui
 
+    widgets/AccountEditor.h
+    widgets/AccountEditor.cpp
+    widgets/AccountEditor.ui
+
+    widgets/CredentialEditor.h
+    widgets/CredentialEditor.cpp
+    widgets/CredentialEditor.ui
+
+    widgets/CredentialListEditor.h
+    widgets/CredentialListEditor.cpp
+    widgets/CredentialListEditor.ui
+
     widgets/CredentialWidget.h
     widgets/CredentialWidget.cpp
+
+    widgets/SecretEdit.h
+    widgets/SecretEdit.cpp
 )
 
 set_target_properties(accounts_ui PROPERTIES
-    AUTOMOC ON      # Processes classes containing Q_OBJECT
-    AUTOUIC ON      # Generates C++ headers from .ui files
+    AUTOMOC ON
+    AUTOUIC ON
 )
 
 # Makes UI headers accessible to targets linking the UI library

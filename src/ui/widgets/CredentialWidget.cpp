@@ -1,52 +1,48 @@
 #include "CredentialWidget.h"
 
-#include "Credential.h"
-#include "CredentialType.h"
+#include "SecretEdit.h"
 
-#include <QAction>
 #include <QApplication>
 #include <QClipboard>
-#include <QFont>
-#include <QFormLayout>
-#include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
-#include <QKeySequence>
 #include <QLabel>
-#include <QLineEdit>
-#include <QShortcut>
 #include <QSizePolicy>
+#include <QString>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <variant>
 
 namespace {
 
-// Constructs a fallback label for credentials with an unexpected value type.
-QLabel* create_invalid_credential_label(QWidget* parent) {
-    auto* label = new QLabel("Invalid credential", parent);
+// Calculate a consistent label width across all credential widgets.
+int credential_label_width(QWidget* parent) {
+    QLabel label{parent};
 
-    label->setObjectName("invalidCredentialLabel");
+    label.setTextFormat(Qt::PlainText);
 
-    return label;
-}
+    int width = 0;
 
-// Constructs a secondary label for a security question or answer.
-QLabel* create_component_label(const QString& text, QWidget* parent) {
-    auto* label = new QLabel(text, parent);
+    for (const auto* text : {
+             "Email",
+             "Username",
+             "Password",
+             "Secret Q&A",
+             "Recovery phrase",
+             "PIN",
+             "Expiry date",
+             "Phone number",
+         }) {
 
-    label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        label.setText(text);
 
-    auto font = label->font();
-
-    if (font.pointSizeF() > 0) {
-        font.setPointSizeF(font.pointSizeF() * 0.9);
+        width = std::max(width, label.sizeHint().width());
     }
 
-    label->setFont(font);
-
-    return label;
+    return width;
 }
 
 } // namespace
@@ -57,264 +53,217 @@ namespace ui {
 CredentialWidget::CredentialWidget(const core::Credential& credential, QWidget* parent) :
     QWidget(parent) {
 
-    // Allow horizontal expansion but prevent vertical stretching.
-    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
-    auto* layout = new QFormLayout(this);
+    auto* layout = new QGridLayout(this);
 
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setHorizontalSpacing(12);
-    layout->setVerticalSpacing(8);
-    layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    layout->setHorizontalSpacing(8);
+    layout->setVerticalSpacing(6);
 
-    // Construct the appropriate presentation for the credential type.
-    if (credential.type == core::CredentialType::SecretQA) {
-        add_secret_qa(layout, credential);
-    } else {
-        add_string_credential(layout, credential);
+    // Maintain consistent label and value columns.
+    const int label_width = credential_label_width(this);
+
+    layout->setColumnMinimumWidth(0, label_width);
+    layout->setColumnStretch(0, 0);
+    layout->setColumnStretch(1, 1);
+
+    // Construct a read-only credential field with an external copy button.
+    const auto create_field = [this](QLabel* label, const QString& accessible_name, const QString& value, bool secret) {
+        auto* container = new QWidget(this);
+        auto* field_layout = new QHBoxLayout(container);
+
+        field_layout->setContentsMargins(0, 0, 0, 0);
+        field_layout->setSpacing(6);
+
+        // CREDENTIAL VALUE
+        auto* field = new SecretEdit(container);
+
+        field->setObjectName("credentialValueLineEdit");
+        field->setAccessibleName(accessible_name);
+        field->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+        field->set_secret_mode(secret);
+        field->setReadOnly(true);
+        field->setText(value);
+
+        label->setBuddy(field);
+
+        fields_.push_back(field);
+
+        // Forward individual visibility changes to the parent.
+        connect(field, &SecretEdit::visibility_changed, this, &CredentialWidget::visibility_changed);
+
+        // COPY BUTTON
+        auto* copy_button = new QToolButton(container);
+
+        copy_button->setObjectName("copyCredentialButton");
+        copy_button->setToolTip("Copy to clipboard");
+        copy_button->setAccessibleName(QString{"Copy %1"}.arg(accessible_name));
+        copy_button->setFocusPolicy(Qt::StrongFocus);
+        copy_button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+
+        const auto icon = QIcon::fromTheme("edit-copy");
+
+        if (!icon.isNull()) {
+            copy_button->setIcon(icon);
+            copy_button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        } else {
+            // Provide a text fallback when the icon theme is unavailable.
+            copy_button->setText("Copy");
+            copy_button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        }
+
+        // Copy the original value regardless of its visibility.
+        connect(copy_button, &QToolButton::clicked, field,
+                [field]() { QApplication::clipboard()->setText(field->text()); });
+
+        // Preserve keyboard navigation through both controls.
+        tab_widgets_.push_back(field);
+        tab_widgets_.push_back(copy_button);
+
+        // Keep the copy button outside the credential input.
+        field_layout->addWidget(field, 1);
+        field_layout->addWidget(copy_button, 0, Qt::AlignVCenter);
+
+        return container;
+    };
+
+    // Construct an ordinary single-value credential.
+    const auto add_field = [this, layout, label_width, &create_field](const QString& label, const QString& value,
+                                                                      bool secret) {
+        auto* field_label = new QLabel(label, this);
+
+        field_label->setTextFormat(Qt::PlainText);
+        field_label->setFixedWidth(label_width);
+        field_label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+        auto* container = create_field(field_label, label, value, secret);
+
+        layout->addWidget(field_label, 0, 0);
+        layout->addWidget(container, 0, 1);
+    };
+
+    // Display malformed credentials without exposing their values.
+    const auto show_invalid = [this, layout]() {
+        auto* label = new QLabel("Invalid credential", this);
+
+        label->setObjectName("invalidCredentialLabel");
+
+        layout->addWidget(label, 0, 0, 1, 2);
+    };
+
+    using core::CredentialType;
+
+    // SECRET Q&A
+    // Group the question and answer under a single credential type.
+    if (credential.type == CredentialType::SecretQA) {
+        const auto* qa = std::get_if<core::SecretQA>(&credential.value);
+
+        if (!qa) {
+            show_invalid();
+            return;
+        }
+
+        auto* type_label = new QLabel("Secret Q&A", this);
+
+        type_label->setTextFormat(Qt::PlainText);
+        type_label->setFixedWidth(label_width);
+        type_label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+
+        layout->addWidget(type_label, 0, 0, Qt::AlignTop);
+
+        // Group the question and answer within the value column.
+        auto* qa_layout = new QVBoxLayout;
+
+        qa_layout->setContentsMargins(0, 0, 0, 0);
+        qa_layout->setSpacing(4);
+
+        // QUESTION
+        auto* question_label = new QLabel("Question", this);
+
+        auto* question_field = create_field(question_label, "Security question", qa->question, false);
+
+        qa_layout->addWidget(question_label);
+        qa_layout->addWidget(question_field);
+
+        qa_layout->addSpacing(4);
+
+        // ANSWER
+        auto* answer_label = new QLabel("Answer", this);
+
+        auto* answer_field = create_field(answer_label, "Security question answer", qa->answer, true);
+
+        qa_layout->addWidget(answer_label);
+        qa_layout->addWidget(answer_field);
+
+        layout->addLayout(qa_layout, 0, 1);
+
+        return;
     }
-}
 
-// CREDENTIAL CONSTRUCTION
-
-void CredentialWidget::add_string_credential(QFormLayout* layout, const core::Credential& credential) {
-    // All ordinary credential types contain a string value.
+    // SINGLE-VALUE CREDENTIALS
+    // All other credential types require a string value.
     const auto* value = std::get_if<QString>(&credential.value);
 
     if (!value) {
-        layout->addRow(create_invalid_credential_label(this));
+        show_invalid();
         return;
     }
 
-    QString label;
-    bool sensitive = false;
-
-    // Determine the display label and sensitivity of the credential.
     switch (credential.type) {
-    case core::CredentialType::Username:
-        label = "Username";
+    case CredentialType::Email:
+        add_field("Email", *value, false);
         break;
 
-    case core::CredentialType::Email:
-        label = "Email address";
+    case CredentialType::Username:
+        add_field("Username", *value, false);
         break;
 
-    case core::CredentialType::Password:
-        label = "Password";
-        sensitive = true;
+    case CredentialType::Password:
+        add_field("Password", *value, true);
         break;
 
-    case core::CredentialType::RecoveryPhrase:
-        label = "Recovery phrase";
-        sensitive = true;
+    case CredentialType::RecoveryPhrase:
+        add_field("Recovery phrase", *value, true);
         break;
 
-    case core::CredentialType::Pin:
-        label = "PIN";
-        sensitive = true;
+    case CredentialType::Pin:
+        add_field("PIN", *value, true);
         break;
 
-    case core::CredentialType::ExpiryDate:
-        label = "Expiry date";
+    case CredentialType::ExpiryDate:
+        add_field("Expiry date", *value, false);
         break;
 
-    case core::CredentialType::PhoneNumber:
-        label = "Phone number";
+    case CredentialType::PhoneNumber:
+        add_field("Phone number", *value, false);
         break;
 
     default:
-        layout->addRow(new QLabel("Unsupported credential", this));
-        return;
+        show_invalid();
+        break;
     }
-
-    layout->addRow(create_label(label), create_field(*value, "credentialValueLineEdit", sensitive));
-}
-
-void CredentialWidget::add_secret_qa(QFormLayout* layout, const core::Credential& credential) {
-    const auto* secret_qa = std::get_if<core::SecretQA>(&credential.value);
-
-    if (!secret_qa) {
-        layout->addRow(create_invalid_credential_label(this));
-        return;
-    }
-
-    // Use a single label for the complete security Q&A credential.
-    auto* type_label = create_label("Security Q&A");
-    type_label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-
-    // Group the question and answer without vertical expansion.
-    auto* group = new QWidget(this);
-
-    group->setObjectName("secretQAGroup");
-    group->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-    auto* group_layout = new QHBoxLayout(group);
-
-    group_layout->setContentsMargins(0, 0, 0, 0);
-    group_layout->setSpacing(8);
-
-    // Add a vertical indicator spanning the related fields.
-    auto* indicator = new QFrame(group);
-
-    indicator->setObjectName("secretQAIndicator");
-    indicator->setFixedWidth(2);
-    indicator->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Ignored);
-
-    indicator->setStyleSheet("background-color: #60686c;"
-                             "border-radius: 1px;");
-
-    group_layout->addWidget(indicator);
-
-    // Arrange the question and answer vertically.
-    auto* fields_layout = new QVBoxLayout;
-
-    fields_layout->setContentsMargins(0, 0, 0, 0);
-    fields_layout->setSpacing(4);
-
-    // Display the security question without masking.
-    fields_layout->addWidget(create_component_label("Question", group));
-    fields_layout->addWidget(create_field(secret_qa->question, "credentialQuestionLineEdit", false));
-
-    fields_layout->addSpacing(4);
-
-    // Display the sensitive security answer.
-    fields_layout->addWidget(create_component_label("Answer", group));
-    fields_layout->addWidget(create_field(secret_qa->answer, "credentialAnswerLineEdit", true));
-
-    group_layout->addLayout(fields_layout, 1);
-
-    // Display both fields as a single credential row.
-    layout->addRow(type_label, group);
-    layout->setAlignment(type_label, Qt::AlignTop);
-}
-
-// WIDGET CONSTRUCTION
-
-QLabel* CredentialWidget::create_label(const QString& text) {
-    auto* label = new QLabel(text, this);
-
-    label->setFixedWidth(140);
-    label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    label->setWordWrap(true);
-
-    return label;
-}
-
-QWidget* CredentialWidget::create_field(const QString& value, const QString& object_name, bool sensitive) {
-    auto* container = new QWidget(this);
-
-    container->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-    auto* layout = new QHBoxLayout(container);
-
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
-
-    // Construct the read-only credential value field.
-    auto* field = new QLineEdit(value, container);
-
-    field->setObjectName(object_name);
-    field->setReadOnly(true);
-    field->setFocusPolicy(Qt::StrongFocus);
-    field->setEchoMode(sensitive ? QLineEdit::Password : QLineEdit::Normal);
-
-    // Only sensitive fields provide visibility controls.
-    if (sensitive) {
-        configure_visibility(field);
-    }
-
-    auto* copy_button = create_copy_button(field, container);
-
-    layout->addWidget(field, 1);
-    layout->addWidget(copy_button);
-
-    // Register controls in their intended keyboard navigation order.
-    tab_widgets_.append(field);
-    tab_widgets_.append(copy_button);
-
-    return container;
-}
-
-QToolButton* CredentialWidget::create_copy_button(QLineEdit* field, QWidget* parent) {
-    auto* copy_button = new QToolButton(parent);
-
-    copy_button->setObjectName("credentialCopyButton");
-    copy_button->setAutoRaise(true);
-    copy_button->setFocusPolicy(Qt::StrongFocus);
-
-    const auto copy_icon = QIcon::fromTheme("edit-copy");
-
-    copy_button->setIcon(copy_icon);
-    copy_button->setText("Copy");
-
-    // Fall back to text if the system icon is unavailable.
-    copy_button->setToolButtonStyle(copy_icon.isNull() ? Qt::ToolButtonTextOnly : Qt::ToolButtonIconOnly);
-
-    copy_button->setToolTip("Copy credential");
-    copy_button->setAccessibleName("Copy credential");
-
-    // Copy the underlying value regardless of its visibility.
-    connect(copy_button, &QToolButton::clicked, field,
-            [field]() { QApplication::clipboard()->setText(field->text()); });
-
-    return copy_button;
 }
 
 // CREDENTIAL VISIBILITY
-
-void CredentialWidget::configure_visibility(QLineEdit* field) {
-    // Embed the visibility action inside the credential field.
-    auto* action = field->addAction(QIcon::fromTheme("view-visible"), QLineEdit::TrailingPosition);
-
-    // Retain the action for account-wide visibility controls.
-    visibility_action_ = action;
-
-    action->setObjectName("credentialVisibilityAction");
-    action->setCheckable(true);
-    action->setChecked(false);
-    action->setText("Show credential");
-    action->setToolTip("Show credential (Ctrl+Shift+V)");
-
-    // Keep the field and action presentation synchronised.
-    connect(action, &QAction::toggled, field, [this, field, action](bool visible) {
-        field->setEchoMode(visible ? QLineEdit::Normal : QLineEdit::Password);
-
-        action->setIcon(QIcon::fromTheme(visible ? "view-hidden" : "view-visible"));
-
-        const QString description = visible ? "Hide credential" : "Show credential";
-
-        action->setText(description);
-        action->setToolTip(description + " (Ctrl+Shift+V)");
-
-        emit visibility_changed();
-    });
-
-    // Allow visibility to be toggled using the keyboard.
-    auto* shortcut = new QShortcut(QKeySequence("Ctrl+Shift+V"), field);
-
-    shortcut->setContext(Qt::WidgetShortcut);
-    shortcut->setAutoRepeat(false);
-
-    connect(shortcut, &QShortcut::activated, action, &QAction::trigger);
-}
-
 void CredentialWidget::set_secrets_visible(bool visible) {
-    // Non-sensitive credentials do not have a visibility action.
-    if (!visibility_action_) {
-        return;
+    for (auto* field : fields_) {
+        if (field->is_secret()) {
+            field->set_revealed(visible);
+        }
     }
-
-    visibility_action_->setChecked(visible);
 }
 
-bool CredentialWidget::has_secrets() const noexcept { return visibility_action_ != nullptr; }
+bool CredentialWidget::has_secrets() const {
+    return std::ranges::any_of(fields_, [](const SecretEdit* field) { return field->is_secret(); });
+}
 
-bool CredentialWidget::has_visible_secrets() const noexcept {
-    return visibility_action_ && visibility_action_->isChecked();
+bool CredentialWidget::has_visible_secrets() const {
+    return std::ranges::any_of(fields_, [](const SecretEdit* field) { return field->is_revealed(); });
 }
 
 // KEYBOARD NAVIGATION
-
-const QList<QWidget*>& CredentialWidget::tab_widgets() const noexcept { return tab_widgets_; }
+std::vector<QWidget*> CredentialWidget::tab_widgets() const { return tab_widgets_; }
 
 } // namespace ui

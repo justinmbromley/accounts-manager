@@ -18,15 +18,9 @@ private slots:
 
     void restore_account_test();
 
-    void update_name_test();
-
-    void add_credential_test();
-    void update_credential_test();
-    void update_missing_credential_test();
-    void remove_credential_test();
-    void remove_missing_credential_test();
-    void find_credential_test();
-    void find_missing_credential_test();
+    void update_details_success_test();
+    void update_details_empty_credentials();
+    void update_details_unchanged();
 
     void equality_test();
 };
@@ -92,124 +86,95 @@ void AccountTest::restore_account_test() {
     QCOMPARE(gmail.updated_at(), updated_at);
 }
 
-void AccountTest::update_name_test() {
+void AccountTest::update_details_success_test() {
     const QString name = "Gmail";
-    const QString new_name = "Google Mail";
 
-    core::Account account{"Gmail"};
+    const std::vector<core::Credential> credentials{
+        core::Credential{core::CredentialType::Email, "user@example.com"},
+        core::Credential{core::CredentialType::Password, "old_password"},
+        core::Credential{core::CredentialType::SecretQA, core::SecretQA{"What is your favorite color?", "Blue"}},
+    };
 
-    const auto created_at = account.updated_at();
+    core::Account account{name, credentials};
 
-    QTest::qWait(5);
-    account.update_name(new_name);
+    const auto id = account.id();
+    const auto created_at = account.created_at();
+    const auto updated_at = account.updated_at();
 
+    const QString new_name = "Outlook";
+
+    const std::vector<core::Credential> new_credentials{
+        core::Credential{core::CredentialType::Password, "new_password"},
+        core::Credential{core::CredentialType::SecretQA, core::SecretQA{"What is your dog's name?", "Snoopy"}},
+    };
+
+    // Ensure the modification timestamp can advance.
+    QTest::qWait(10);
+
+    account.update_details(new_name, new_credentials);
+
+    // Verify that the account details were updated.
     QCOMPARE(account.name(), new_name);
-    QVERIFY(account.updated_at() > created_at);
+    QVERIFY(account.credentials() == new_credentials);
+
+    // Verify that the account's identity was preserved.
+    QVERIFY(account.id() == id);
+    QCOMPARE(account.created_at(), created_at);
+
+    // Verify that the modification timestamp was updated.
+    QVERIFY(account.updated_at() > updated_at);
 }
 
-void AccountTest::add_credential_test() {
-    core::Account account("Gmail");
+void AccountTest::update_details_empty_credentials() {
+    const QString name = "Gmail";
 
-    const auto updated_before = account.updated_at();
+    const std::vector<core::Credential> credentials{
+        core::Credential{core::CredentialType::Email, "user@example.com"},
+        core::Credential{core::CredentialType::Password, "password"},
+    };
 
-    const core::Credential email{core::CredentialType::Email, "gregheffley@gmail.com"};
+    core::Account account{name, credentials};
 
-    QTest::qWait(5);
-    account.add_credential(email);
+    const auto updated_at = account.updated_at();
 
-    QVERIFY(account.credentials().front().id.is_valid());
-    QCOMPARE(account.credentials().size(), std::size_t{1});
-    QCOMPARE(account.credentials().front(), email);
-    QVERIFY(account.updated_at() > updated_before);
-}
+    // Ensure the modification timestamp can advance.
+    QTest::qWait(10);
 
-void AccountTest::update_credential_test() {
-    const core::Credential old_email{core::CredentialType::Email, "old@gmail.com"};
+    // Remove all credentials without changing the account name.
+    account.update_details(name, {});
 
-    core::Account account{"Gmail", {old_email}};
-
-    const core::Credential new_email{core::CredentialType::Email, "new@gmail.com"};
-
-    const auto updated_before = account.updated_at();
-
-    QTest::qWait(5);
-    const bool updated = account.update_credential(old_email.id, new_email);
-
-    QVERIFY(updated);
-    QCOMPARE(account.credentials().size(), std::size_t{1});
-    QCOMPARE(account.credentials().front(), new_email);
-    QVERIFY(account.updated_at() > updated_before);
-}
-
-void AccountTest::update_missing_credential_test() {
-    const core::Credential email(core::CredentialType::Email, "old@gmail.com");
-    const core::Credential new_email(core::CredentialType::Email, "new@gmail.com");
-
-    core::Account account{"Gmail", {email}};
-
-    const auto updated_before = account.updated_at();
-
-    const core::CredentialId missing_id{};
-
-    QTest::qWait(5);
-    const bool updated = account.update_credential(missing_id, new_email);
-
-    QVERIFY(!updated);
-    QCOMPARE(account.credentials().size(), std::size_t{1});
-    QCOMPARE(account.credentials().front(), email);
-    QCOMPARE(account.updated_at(), updated_before);
-}
-
-void AccountTest::remove_credential_test() {
-    const core::Credential email{core::CredentialType::Email, "gregheffley@gmail.com"};
-
-    core::Account account{"Gmail", {email}};
-
-    const auto updated_before = account.updated_at();
-
-    QTest::qWait(5);
-    const bool removed = account.remove_credential(email.id);
-
-    QVERIFY(removed);
+    // Verify that all credentials were removed.
+    QCOMPARE(account.name(), name);
     QVERIFY(account.credentials().empty());
-    QVERIFY(account.updated_at() > updated_before);
+
+    // Verify that the modification timestamp was updated.
+    QVERIFY(account.updated_at() > updated_at);
 }
 
-void AccountTest::remove_missing_credential_test() {
-    const core::Credential email{core::CredentialType::Email, "gregheffley@gmail.com"};
+void AccountTest::update_details_unchanged() {
+    const QString name = "Gmail";
 
-    core::Account account{"Gmail", {email}};
+    const std::vector<core::Credential> credentials{
+        core::Credential{core::CredentialType::Email, "user@example.com"},
+        core::Credential{core::CredentialType::Password, "password"},
+    };
 
-    const auto updated_before = account.updated_at();
+    core::Account account{name, credentials};
 
-    QTest::qWait(5);
-    const bool removed = account.remove_credential(core::CredentialId{});
+    const auto updated_at = account.updated_at();
 
-    QVERIFY(!removed);
-    QCOMPARE(account.credentials().size(), std::size_t{1});
-    QCOMPARE(account.credentials().front(), email);
-    QCOMPARE(account.updated_at(), updated_before);
-}
+    // Ensure an unintended timestamp update can be detected.
+    QTest::qWait(10);
 
-void AccountTest::find_credential_test() {
-    const core::Credential email{core::CredentialType::Email, "gregheffley@gmail.com"};
+    // Update the account with identical details.
+    account.update_details(name, credentials);
 
-    core::Account account{"Gmail", {email}};
+    // Verify that the account details remain unchanged.
+    QCOMPARE(account.name(), name);
+    QVERIFY(account.credentials() == credentials);
 
-    const std::optional<core::Credential> found = account.find_credential(email.id);
-
-    QVERIFY(found.has_value());
-    QCOMPARE(found.value(), email);
-}
-
-void AccountTest::find_missing_credential_test() {
-    const core::Credential email(core::CredentialType::Email, "gregheffley@gmail.com");
-
-    core::Account account("Gmail", {email});
-
-    const std::optional<core::Credential> found = account.find_credential(core::CredentialId{});
-
-    QVERIFY(!found.has_value());
+    // Verify that the modification timestamp remains unchanged.
+    QCOMPARE(account.updated_at(), updated_at);
 }
 
 void AccountTest::equality_test() {
@@ -223,7 +188,7 @@ void AccountTest::equality_test() {
     QVERIFY(account != core::Account{"Gmail"});
 
     // Accounts with the same identity but different state are not equal.
-    copy.update_name("Personal Gmail");
+    copy.update_details("Personal Gmail", copy.credentials());
 
     QCOMPARE(account.id(), copy.id());
     QVERIFY(account != copy);
