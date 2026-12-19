@@ -179,8 +179,12 @@ void CredentialEditor::configure_inputs() {
     ui_->valueLineEdit->set_secret_mode(secret);
     ui_->answerLineEdit->set_secret_mode(true);
 
-    // Only security questions require a second input.
-    ui_->answerLineEdit->setVisible(type == CredentialType::SecretQA);
+    // Security questions require labelled question and answer fields.
+    const bool is_qa = type == CredentialType::SecretQA;
+
+    ui_->questionLabel->setVisible(is_qa);
+    ui_->answerLabel->setVisible(is_qa);
+    ui_->answerLineEdit->setVisible(is_qa);
 
     QString placeholder;
 
