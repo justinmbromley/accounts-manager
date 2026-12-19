@@ -20,7 +20,6 @@
 #include <QToolButton>
 
 #include <stdexcept>
-#include <variant>
 
 namespace ui {
 

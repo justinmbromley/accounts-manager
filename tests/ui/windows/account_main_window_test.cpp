@@ -1,16 +1,18 @@
 #include "Account.h"
 #include "AccountDialog.h"
+#include "AccountEditor.h"
 #include "AccountListModel.h"
 #include "AccountService.h"
 #include "AccountSummary.h"
 #include "Credential.h"
+#include "CredentialListEditor.h"
 #include "CredentialType.h"
 #include "CredentialWidget.h"
 #include "InMemoryAccountRepository.h"
 #include "MainWindow.h"
+#include "SecretEdit.h"
 
 #include <QAbstractButton>
-#include <QAction>
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QItemSelectionModel>
@@ -22,6 +24,7 @@
 #include <QModelIndex>
 #include <QPushButton>
 #include <QStringList>
+#include <QStackedWidget>
 #include <QTimer>
 #include <QToolButton>
 #include <QWidget>
@@ -41,7 +44,9 @@ public:
     bool reject_add = false;
     bool throw_on_add = false;
     bool throw_on_find = false;
-    bool throw_on_list = false;
+    bool throw_on_search = false;
+    bool reject_update = false;
+    bool throw_on_update = false;
 
     std::expected<void, core::CreateAccountError> add(const core::Account& account) override {
         if (throw_on_add) {
@@ -63,12 +68,24 @@ public:
         return InMemoryAccountRepository::find_by_id(id);
     }
 
-    std::vector<core::Account> list() const override {
-        if (throw_on_list) {
-            throw std::runtime_error("Forced account list failure");
+    std::vector<core::AccountSummary> find_accounts_by_name(const QString& query) const override {
+        if (throw_on_search) {
+            throw std::runtime_error("Forced account list refresh failure");
         }
 
-        return InMemoryAccountRepository::list();
+        return InMemoryAccountRepository::find_accounts_by_name(query);
+    }
+
+    std::expected<void, core::UpdateAccountError> update(const core::Account& account) override {
+        if (throw_on_update) {
+            throw std::runtime_error("Forced account update failure");
+        }
+
+        if (reject_update) {
+            return std::unexpected(core::UpdateAccountError::NotFound);
+        }
+
+        return InMemoryAccountRepository::update(account);
     }
 };
 
@@ -80,7 +97,8 @@ struct ModalResult {
 };
 
 template <typename Action>
-ModalResult run_modal_action(Action&& action, const QString& account_name = {}, bool accept_dialog = false) {
+ModalResult run_modal_action(Action&& action, const QString& account_name = {}, bool accept_dialog = false,
+                             QMessageBox::StandardButton message_button = QMessageBox::Ok) {
     ModalResult result;
 
     QTimer timer;
@@ -137,9 +155,10 @@ ModalResult run_modal_action(Action&& action, const QString& account_name = {}, 
             result.message_titles.push_back(message_box->windowTitle());
             result.message_texts.push_back(message_box->text());
 
-            if (auto* button = message_box->button(QMessageBox::Ok)) {
+            if (auto* button = message_box->button(message_button)) {
                 button->click();
             } else {
+                result.error = "Required message box button not found.";
                 message_box->reject();
             }
 
@@ -192,6 +211,24 @@ private slots:
     void add_account_keyboard_shortcut_test_data();
     void add_account_keyboard_shortcut_test();
 
+    // Account editing and saving.
+    void edit_account_test();
+    void edit_missing_account_test();
+    void edit_account_retrieval_failure_test();
+    void save_account_success_test();
+    void save_modified_credentials_test();
+    void save_invalid_account_test();
+    void save_account_failure_test_data();
+    void save_account_failure_test();
+    void save_account_refresh_failure_test();
+    void save_account_keyboard_shortcut_test();
+    void cancel_edit_test();
+
+    // Window closing.
+    void close_without_editing_test();
+    void close_while_editing_test_data();
+    void close_while_editing_test();
+
     // Credential display
     void displays_account_credentials_test();
     void change_selection_replaces_credentials_test();
@@ -217,6 +254,11 @@ private:
     // Retrieves the underlying values of the displayed credential fields.
     QStringList credential_values() const;
 
+    QList<ui::SecretEdit*> credential_fields() const;
+    ui::SecretEdit* find_credential_field(const QString& accessible_name) const;
+    std::optional<core::AccountId> select_gmail();
+    QLineEdit* account_name_edit() const;
+
     // Application dependencies.
     std::unique_ptr<FailingAccountRepository> repository_;
     std::unique_ptr<core::AccountService> service_;
@@ -237,6 +279,15 @@ private:
 
     // Secrets view
     QPushButton* toggle_secrets_button_ = nullptr;
+
+    // Account editing controls.
+    ui::AccountEditor* account_editor_ = nullptr;
+    QPushButton* save_account_button_ = nullptr;
+    QPushButton* cancel_edit_button_ = nullptr;
+    QWidget* account_list_panel_ = nullptr;
+    QStackedWidget* account_details_stack_ = nullptr;
+    QWidget* edit_page_ = nullptr;
+    QWidget* view_page_ = nullptr;
 };
 
 // TEST SETUP AND CLEANUP
@@ -275,6 +326,14 @@ void AccountMainWindowTest::init() {
 
     toggle_secrets_button_ = window_->findChild<QPushButton*>("toggleSecretsButton");
 
+    account_editor_ = window_->findChild<ui::AccountEditor*>("accountEditor");
+    save_account_button_ = window_->findChild<QPushButton*>("saveAccountButton");
+    cancel_edit_button_ = window_->findChild<QPushButton*>("cancelEditButton");
+    account_list_panel_ = window_->findChild<QWidget*>("accountListPanel");
+    account_details_stack_ = window_->findChild<QStackedWidget*>("accountDetailsStack");
+    edit_page_ = window_->findChild<QWidget*>("editPage");
+    view_page_ = window_->findChild<QWidget*>("viewPage");
+
     // Verify that the required widgets exist.
     QVERIFY(account_list_view_);
     QVERIFY(account_name_label_);
@@ -283,6 +342,14 @@ void AccountMainWindowTest::init() {
     QVERIFY(delete_account_button_);
     QVERIFY(credentials_container_);
     QVERIFY(toggle_secrets_button_);
+    QVERIFY(account_editor_);
+    QVERIFY(save_account_button_);
+    QVERIFY(cancel_edit_button_);
+    QVERIFY(account_list_panel_);
+    QVERIFY(account_details_stack_);
+    QVERIFY(edit_page_);
+    QVERIFY(view_page_);
+    QVERIFY(account_name_edit());
 
     // Retrieve the account list model from the list view.
     account_list_model_ = qobject_cast<ui::AccountListModel*>(account_list_view_->model());
@@ -303,6 +370,13 @@ void AccountMainWindowTest::cleanup() {
     credentials_container_ = nullptr;
     account_list_model_ = nullptr;
     toggle_secrets_button_ = nullptr;
+    account_editor_ = nullptr;
+    save_account_button_ = nullptr;
+    cancel_edit_button_ = nullptr;
+    account_list_panel_ = nullptr;
+    account_details_stack_ = nullptr;
+    edit_page_ = nullptr;
+    view_page_ = nullptr;
 
     // Destroy dependencies in reverse construction order.
     window_.reset();
@@ -344,8 +418,42 @@ QStringList AccountMainWindowTest::credential_values() const {
 
     return values;
 }
+
+QList<ui::SecretEdit*> AccountMainWindowTest::credential_fields() const {
+    return credentials_container_->findChildren<ui::SecretEdit*>();
+}
+
+std::optional<core::AccountId> AccountMainWindowTest::select_gmail() {
+    const auto index = find_account_index("Gmail");
+
+    if (!index.isValid()) {
+        return std::nullopt;
+    }
+
+    account_list_view_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+    return account_list_model_->account_id_at(index);
+}
+
+QLineEdit* AccountMainWindowTest::account_name_edit() const {
+    return account_editor_->findChild<QLineEdit*>("accountNameLineEdit");
+}
+
+ui::SecretEdit* AccountMainWindowTest::find_credential_field(const QString& accessible_name) const {
+
+    for (auto* field : credential_fields()) {
+        if (field->accessibleName() == accessible_name) {
+            return field;
+        }
+    }
+
+    return nullptr;
+}
+
 // INITIAL STATE
 void AccountMainWindowTest::initial_empty_state_test() {
+    QCOMPARE(account_details_stack_->currentWidget(), view_page_);
+    QVERIFY(account_list_panel_->isEnabled());
+
     // No account should initially be selected.
     QVERIFY(!account_list_view_->selectionModel()->hasSelection());
 
@@ -720,13 +828,13 @@ void AccountMainWindowTest::add_account_refresh_failure_test() {
     QCOMPARE(account_name_label_->text(), QString{"Gmail"});
 
     // Allow account creation but prevent listing accounts.
-    repository_->throw_on_list = true;
+    repository_->throw_on_search = true;
 
     const QString name = "Discord";
 
     const auto result = run_modal_action([&]() { add_account_button_->click(); }, name, true);
 
-    repository_->throw_on_list = false;
+    repository_->throw_on_search = false;
 
     QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
 
@@ -804,6 +912,316 @@ void AccountMainWindowTest::add_account_keyboard_shortcut_test() {
     QCOMPARE(accounts.size(), 1);
     QCOMPARE(accounts.front().name, name);
 }
+// ACCOUNT EDITING
+void AccountMainWindowTest::edit_account_test() {
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    const auto original = service_->find_account_by_id(*id);
+    QVERIFY(original.has_value());
+
+    // Start with a revealed password in the details view.
+    toggle_secrets_button_->click();
+    auto* password = find_credential_field("Password");
+    QVERIFY(password);
+    QVERIFY(password->is_revealed());
+
+    edit_account_button_->click();
+
+    QCOMPARE(account_details_stack_->currentWidget(), edit_page_);
+    QVERIFY(!account_list_panel_->isEnabled());
+    QVERIFY(!account_list_view_->isEnabled());
+    QVERIFY(!add_account_button_->isEnabled());
+    QCOMPARE(account_editor_->account_name(), original->name());
+    QVERIFY(account_editor_->credentials() == original->credentials());
+    QVERIFY(!password->is_revealed());
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
+}
+
+void AccountMainWindowTest::edit_missing_account_test() {
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    QVERIFY(service_->delete_account(*id).has_value());
+
+    const auto result = run_modal_action([&]() { edit_account_button_->click(); });
+
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+    QCOMPARE(result.message_titles, QStringList{"Account retrieval failed"});
+    QCOMPARE(result.message_texts, QStringList{"The selected account no longer exists."});
+    QCOMPARE(account_details_stack_->currentWidget(), view_page_);
+    QVERIFY(account_list_panel_->isEnabled());
+    QCOMPARE(account_name_label_->text(), QString{"No account selected"});
+    QVERIFY(credential_widgets().isEmpty());
+    QVERIFY(!edit_account_button_->isEnabled());
+}
+
+void AccountMainWindowTest::edit_account_retrieval_failure_test() {
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    repository_->throw_on_find = true;
+    const auto result = run_modal_action([&]() { edit_account_button_->click(); });
+    repository_->throw_on_find = false;
+
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+    QCOMPARE(result.message_titles, QStringList{"Account retrieval failed"});
+    QCOMPARE(result.message_texts, QStringList{"An unexpected error occurred while loading the account for editing."});
+    QCOMPARE(account_details_stack_->currentWidget(), view_page_);
+    QVERIFY(account_list_panel_->isEnabled());
+    QCOMPARE(account_name_label_->text(), QString{"Gmail"});
+    QVERIFY(account_editor_->account_name().isEmpty());
+    QVERIFY(account_editor_->credentials().empty());
+
+    // Editing can be retried after recovery.
+    edit_account_button_->click();
+    QCOMPARE(account_details_stack_->currentWidget(), edit_page_);
+}
+
+void AccountMainWindowTest::save_account_success_test() {
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    const auto original = service_->find_account_by_id(*id);
+    QVERIFY(original.has_value());
+    edit_account_button_->click();
+    QCOMPARE(account_details_stack_->currentWidget(), edit_page_);
+
+    account_name_edit()->setText("  Personal Gmail  ");
+    save_account_button_->click();
+
+    const auto updated = service_->find_account_by_id(*id);
+    QVERIFY(updated.has_value());
+    QCOMPARE(updated->name(), QString{"Personal Gmail"});
+    QCOMPARE(updated->id(), original->id());
+    QCOMPARE(updated->created_at(), original->created_at());
+    QVERIFY(updated->credentials() == original->credentials());
+
+    QCOMPARE(account_details_stack_->currentWidget(), view_page_);
+    QVERIFY(account_list_panel_->isEnabled());
+    QCOMPARE(account_name_label_->text(), QString{"Personal Gmail"});
+    QCOMPARE(account_list_model_->rowCount(), 3);
+    QVERIFY(!find_account_index("Gmail").isValid());
+    const auto index = find_account_index("Personal Gmail");
+    QVERIFY(index.isValid());
+    QVERIFY(account_list_view_->selectionModel()->isSelected(index));
+    QVERIFY(account_list_model_->account_id_at(index) == id);
+    QVERIFY(account_editor_->account_name().isEmpty());
+    QVERIFY(account_editor_->credentials().empty());
+    const auto* password = find_credential_field("Password");
+    QVERIFY(password);
+    QVERIFY(!password->is_revealed());
+}
+
+void AccountMainWindowTest::save_modified_credentials_test() {
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    const auto original = service_->find_account_by_id(*id);
+    QVERIFY(original.has_value());
+    edit_account_button_->click();
+    QCOMPARE(account_details_stack_->currentWidget(), edit_page_);
+
+    // Exercise saving a complete collection; row interaction is tested separately.
+    auto credentials = original->credentials();
+    credentials.erase(credentials.begin());
+    credentials.front().value = QString{"changedPassword"};
+    credentials.insert(credentials.begin(), core::Credential{core::CredentialType::Username, "new_user"});
+    auto* list = account_editor_->findChild<ui::CredentialListEditor*>("credentialListEditor");
+    QVERIFY(list);
+    list->set_credentials(credentials);
+    save_account_button_->click();
+
+    const auto updated = service_->find_account_by_id(*id);
+    QVERIFY(updated.has_value());
+    QVERIFY(updated->credentials() == credentials);
+    QCOMPARE(account_details_stack_->currentWidget(), view_page_);
+    QCOMPARE(account_name_label_->text(), QString{"Gmail"});
+    const auto values = credential_values();
+    QCOMPARE(values.size(), 2);
+    QVERIFY(values.contains("new_user"));
+    QVERIFY(values.contains("changedPassword"));
+}
+
+void AccountMainWindowTest::save_invalid_account_test() {
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    const auto original = service_->find_account_by_id(*id);
+    QVERIFY(original.has_value());
+    edit_account_button_->click();
+    account_name_edit()->setText("   ");
+
+    const auto result = run_modal_action([&]() { save_account_button_->click(); });
+
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+    QVERIFY(result.message_titles.isEmpty());
+    QCOMPARE(account_details_stack_->currentWidget(), edit_page_);
+    QVERIFY(!account_list_panel_->isEnabled());
+    auto* error = account_editor_->findChild<QLabel*>("accountNameErrorLabel");
+    QVERIFY(error);
+    QVERIFY(!error->isHidden());
+    const auto stored = service_->find_account_by_id(*id);
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->name(), original->name());
+    QVERIFY(stored->credentials() == original->credentials());
+    QCOMPARE(stored->updated_at(), original->updated_at());
+}
+
+void AccountMainWindowTest::save_account_failure_test_data() {
+    QTest::addColumn<bool>("throws");
+    QTest::addColumn<QString>("message");
+    QTest::newRow("expected-error") << false << QString{"Unable to update the account."};
+    QTest::newRow("exception") << true << QString{"An unexpected error occurred while updating the account."};
+}
+
+void AccountMainWindowTest::save_account_failure_test() {
+    QFETCH(bool, throws);
+    QFETCH(QString, message);
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    const auto original = service_->find_account_by_id(*id);
+    QVERIFY(original.has_value());
+    edit_account_button_->click();
+    account_name_edit()->setText("Unsaved Gmail");
+
+    repository_->reject_update = !throws;
+    repository_->throw_on_update = throws;
+    const auto result = run_modal_action([&]() { save_account_button_->click(); });
+    repository_->reject_update = false;
+    repository_->throw_on_update = false;
+
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+    QCOMPARE(result.message_titles, QStringList{"Account update failed"});
+    QCOMPARE(result.message_texts, QStringList{message});
+    QCOMPARE(account_details_stack_->currentWidget(), edit_page_);
+    QVERIFY(!account_list_panel_->isEnabled());
+    QCOMPARE(account_editor_->account_name(), QString{"Unsaved Gmail"});
+    QVERIFY(account_editor_->credentials() == original->credentials());
+    const auto stored = service_->find_account_by_id(*id);
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->name(), original->name());
+    QVERIFY(stored->credentials() == original->credentials());
+    QCOMPARE(stored->updated_at(), original->updated_at());
+
+    // Retrying must save the retained input.
+    save_account_button_->click();
+    QCOMPARE(account_details_stack_->currentWidget(), view_page_);
+    QCOMPARE(account_name_label_->text(), QString{"Unsaved Gmail"});
+}
+
+void AccountMainWindowTest::save_account_refresh_failure_test() {
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    edit_account_button_->click();
+    account_name_edit()->setText("Personal Gmail");
+    repository_->throw_on_search = true;
+    const auto result = run_modal_action([&]() { save_account_button_->click(); });
+    repository_->throw_on_search = false;
+
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+    QCOMPARE(result.message_titles, QStringList{"Account list refresh failed"});
+    QCOMPARE(result.message_texts, QStringList{"The account was updated, but the account list could not be refreshed."});
+    const auto stored = service_->find_account_by_id(*id);
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->name(), QString{"Personal Gmail"});
+    QCOMPARE(account_details_stack_->currentWidget(), view_page_);
+    QVERIFY(account_list_panel_->isEnabled());
+    QVERIFY(account_editor_->account_name().isEmpty());
+    QVERIFY(account_editor_->credentials().empty());
+    QCOMPARE(account_name_label_->text(), QString{"No account selected"});
+    QVERIFY(credential_widgets().isEmpty());
+    QVERIFY(!edit_account_button_->isEnabled());
+    QVERIFY(find_account_index("Gmail").isValid());
+    QVERIFY(!find_account_index("Personal Gmail").isValid());
+}
+
+void AccountMainWindowTest::save_account_keyboard_shortcut_test() {
+    window_->show();
+    window_->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(window_.get()));
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    edit_account_button_->click();
+    QCOMPARE(account_details_stack_->currentWidget(), edit_page_);
+    QTRY_VERIFY(account_name_edit()->hasFocus());
+    account_name_edit()->setText("Shortcut Gmail");
+    QTest::keyClick(account_name_edit(), Qt::Key_S, Qt::ControlModifier);
+    QTRY_COMPARE(account_details_stack_->currentWidget(), view_page_);
+    const auto stored = service_->find_account_by_id(*id);
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->name(), QString{"Shortcut Gmail"});
+}
+
+void AccountMainWindowTest::cancel_edit_test() {
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    const auto original = service_->find_account_by_id(*id);
+    QVERIFY(original.has_value());
+    edit_account_button_->click();
+    account_name_edit()->setText("Unsaved Gmail");
+    auto* list = account_editor_->findChild<ui::CredentialListEditor*>("credentialListEditor");
+    QVERIFY(list);
+    list->clear();
+    cancel_edit_button_->click();
+
+    QCOMPARE(account_details_stack_->currentWidget(), view_page_);
+    QVERIFY(account_list_panel_->isEnabled());
+    QCOMPARE(account_name_label_->text(), QString{"Gmail"});
+    const auto index = find_account_index("Gmail");
+    QVERIFY(index.isValid());
+    QVERIFY(account_list_view_->selectionModel()->isSelected(index));
+    QVERIFY(account_editor_->account_name().isEmpty());
+    QVERIFY(account_editor_->credentials().empty());
+    const auto stored = service_->find_account_by_id(*id);
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->name(), original->name());
+    QVERIFY(stored->credentials() == original->credentials());
+    QCOMPARE(stored->updated_at(), original->updated_at());
+}
+
+// WINDOW CLOSING
+void AccountMainWindowTest::close_without_editing_test() {
+    window_->show();
+    bool closed = false;
+    const auto result = run_modal_action([&]() { closed = window_->close(); });
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+    QVERIFY(result.message_titles.isEmpty());
+    QVERIFY(closed);
+    QVERIFY(!window_->isVisible());
+}
+
+void AccountMainWindowTest::close_while_editing_test_data() {
+    QTest::addColumn<bool>("discard");
+    QTest::newRow("discard") << true;
+    QTest::newRow("cancel") << false;
+}
+
+void AccountMainWindowTest::close_while_editing_test() {
+    QFETCH(bool, discard);
+    window_->show();
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+    const auto original = service_->find_account_by_id(*id);
+    QVERIFY(original.has_value());
+    edit_account_button_->click();
+    account_name_edit()->setText("Unsaved Gmail");
+
+    bool closed = false;
+    const auto result = run_modal_action([&]() { closed = window_->close(); }, {}, false,
+                                         discard ? QMessageBox::Discard : QMessageBox::Cancel);
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+    QCOMPARE(result.message_titles, QStringList{"Discard changes?"});
+    QCOMPARE(result.message_texts, QStringList{"Any unsaved changes will be lost. Close the application?"});
+    QCOMPARE(closed, discard);
+    QCOMPARE(window_->isVisible(), !discard);
+    const auto stored = service_->find_account_by_id(*id);
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->name(), original->name());
+    QVERIFY(stored->credentials() == original->credentials());
+    QCOMPARE(stored->updated_at(), original->updated_at());
+
+    if (!discard) {
+        QCOMPARE(account_details_stack_->currentWidget(), edit_page_);
+        QCOMPARE(account_editor_->account_name(), QString{"Unsaved Gmail"});
+        QVERIFY(!account_list_panel_->isEnabled());
+    }
+}
+
 // CREDENTIAL DISPLAY
 void AccountMainWindowTest::displays_account_credentials_test() {
     // Retrieve the model index of the Gmail account.
@@ -975,43 +1393,35 @@ void AccountMainWindowTest::duplicate_account_names_display_correct_credentials_
 
 void AccountMainWindowTest::toggle_all_secrets_test() {
     const auto index = find_account_index("Gmail");
-
     QVERIFY(index.isValid());
 
     const auto account_id = account_list_model_->account_id_at(index);
-
     QVERIFY(account_id.has_value());
 
-    // Retrieve the existing account.
     const auto account = service_->find_account_by_id(*account_id);
-
     QVERIFY(account.has_value());
 
-    // Preserve the existing credentials.
     auto credentials = account->credentials();
-
-    // Add multiple sensitive credentials to the account.
     credentials.emplace_back(core::CredentialType::Pin, "1234");
-
     credentials.emplace_back(core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"});
-
     QVERIFY(service_->update_account(*account_id, account->name(), credentials).has_value());
 
-    // Display the account.
     account_list_view_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
 
-    const auto widgets = credential_widgets();
+    const auto fields = credential_fields();
 
-    QCOMPARE(widgets.size(), 4);
+    QCOMPARE(fields.size(), 5);
 
-    // Sensitive credentials should initially be masked.
     int sensitive_count = 0;
 
-    for (const auto* widget : widgets) {
-        if (widget->has_secrets()) {
+    for (const auto* field : fields) {
+        if (field->is_secret()) {
             ++sensitive_count;
-            QVERIFY(!widget->has_visible_secrets());
         }
+
+        QVERIFY(!field->is_revealed());
+
+        QCOMPARE(field->echoMode(), field->is_secret() ? QLineEdit::Password : QLineEdit::Normal);
     }
 
     QCOMPARE(sensitive_count, 3);
@@ -1019,32 +1429,23 @@ void AccountMainWindowTest::toggle_all_secrets_test() {
     QVERIFY(toggle_secrets_button_->isEnabled());
     QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
 
-    // Reveal every sensitive credential.
+    // Reveal all sensitive credentials.
     toggle_secrets_button_->click();
 
-    for (const auto* widget : widgets) {
-        QCOMPARE(widget->has_visible_secrets(), widget->has_secrets());
-
-        // All fields should now be visible.
-        for (const auto* field : widget->findChildren<QLineEdit*>()) {
-            QCOMPARE(field->echoMode(), QLineEdit::Normal);
-        }
+    for (const auto* field : fields) {
+        QCOMPARE(field->is_revealed(), field->is_secret());
+        QCOMPARE(field->echoMode(), QLineEdit::Normal);
     }
 
     QCOMPARE(toggle_secrets_button_->text(), QString{"Hide all"});
 
-    // Hide every sensitive credential.
+    // Mask all sensitive credentials.
     toggle_secrets_button_->click();
 
-    for (const auto* widget : widgets) {
-        QVERIFY(!widget->has_visible_secrets());
+    for (const auto* field : fields) {
+        QVERIFY(!field->is_revealed());
 
-        // Only sensitive fields should be masked.
-        for (const auto* field : widget->findChildren<QLineEdit*>()) {
-            const bool sensitive = field->findChild<QAction*>("credentialVisibilityAction") != nullptr;
-
-            QCOMPARE(field->echoMode(), sensitive ? QLineEdit::Password : QLineEdit::Normal);
-        }
+        QCOMPARE(field->echoMode(), field->is_secret() ? QLineEdit::Password : QLineEdit::Normal);
     }
 
     QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
@@ -1057,83 +1458,67 @@ void AccountMainWindowTest::individual_visibility_synchronises_button_test() {
 
     account_list_view_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
 
-    auto* action = credentials_container_->findChild<QAction*>("credentialVisibilityAction");
+    auto* field = find_credential_field("Password");
 
-    QVERIFY(action);
+    QVERIFY(field);
+    QVERIFY(field->is_secret());
+    QVERIFY(!field->is_revealed());
 
     QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
 
-    // Reveal a credential using its individual visibility action.
-    action->trigger();
+    // Reveal an individual credential.
+    field->set_revealed(true);
 
-    QVERIFY(action->isChecked());
-
+    QVERIFY(field->is_revealed());
     QCOMPARE(toggle_secrets_button_->text(), QString{"Hide all"});
 
-    // Hide the credential using the master button.
+    // Hide it using the master button.
     toggle_secrets_button_->click();
 
-    QVERIFY(!action->isChecked());
-
+    QVERIFY(!field->is_revealed());
     QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
 
-    // Reveal the credential using the master button.
+    // Reveal it using the master button.
     toggle_secrets_button_->click();
 
-    QVERIFY(action->isChecked());
+    QVERIFY(field->is_revealed());
+    QCOMPARE(toggle_secrets_button_->text(), QString{"Hide all"});
 
-    // Hide it using its individual visibility action.
-    action->trigger();
+    // Hide the individual credential.
+    field->set_revealed(false);
 
-    QVERIFY(!action->isChecked());
-
+    QVERIFY(!field->is_revealed());
     QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
 }
 
 void AccountMainWindowTest::account_selection_resets_visibility_test() {
     const auto gmail_index = find_account_index("Gmail");
     const auto github_index = find_account_index("GitHub");
-
     QVERIFY(gmail_index.isValid());
     QVERIFY(github_index.isValid());
 
     auto* selection_model = account_list_view_->selectionModel();
-
-    // Select Gmail and reveal its sensitive credentials.
     selection_model->setCurrentIndex(gmail_index, QItemSelectionModel::ClearAndSelect);
-
     toggle_secrets_button_->click();
 
+    const auto* revealed = find_credential_field("Password");
+    QVERIFY(revealed);
+    QVERIFY(revealed->is_revealed());
     QCOMPARE(toggle_secrets_button_->text(), QString{"Hide all"});
 
-    // Select another account.
     selection_model->setCurrentIndex(github_index, QItemSelectionModel::ClearAndSelect);
-
-    // GitHub contains no sensitive credentials.
     QVERIFY(!toggle_secrets_button_->isEnabled());
-
     QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
 
-    // Return to the previously revealed account.
     selection_model->setCurrentIndex(gmail_index, QItemSelectionModel::ClearAndSelect);
-
     QVERIFY(toggle_secrets_button_->isEnabled());
-
     QCOMPARE(toggle_secrets_button_->text(), QString{"Show all"});
 
-    // All sensitive credentials must be masked again.
-    for (const auto* widget : credential_widgets()) {
-        QVERIFY(!widget->has_visible_secrets());
-    }
-
-    const auto* action = credentials_container_->findChild<QAction*>("credentialVisibilityAction");
-
-    QVERIFY(action);
-    QVERIFY(!action->isChecked());
-
-    const auto* field = qobject_cast<QLineEdit*>(action->parent());
+    const auto* field = find_credential_field("Password");
 
     QVERIFY(field);
+    QVERIFY(field->is_secret());
+    QVERIFY(!field->is_revealed());
 
     QCOMPARE(field->echoMode(), QLineEdit::Password);
 }
@@ -1214,13 +1599,10 @@ void AccountMainWindowTest::credential_tab_order_test() {
 
     QCOMPARE(widgets.size(), 3);
 
-    auto* email_field = widgets.at(0)->findChild<QLineEdit*>("credentialValueLineEdit");
-
-    auto* password_field = widgets.at(1)->findChild<QLineEdit*>("credentialValueLineEdit");
-
-    auto* question_field = widgets.at(2)->findChild<QLineEdit*>("credentialQuestionLineEdit");
-
-    auto* answer_field = widgets.at(2)->findChild<QLineEdit*>("credentialAnswerLineEdit");
+    auto* email_field = find_credential_field("Email");
+    auto* password_field = find_credential_field("Password");
+    auto* question_field = find_credential_field("Security question");
+    auto* answer_field = find_credential_field("Security question answer");
 
     QVERIFY(email_field);
     QVERIFY(password_field);
@@ -1233,7 +1615,7 @@ void AccountMainWindowTest::credential_tab_order_test() {
     const QList<QLineEdit*> fields{email_field, password_field, question_field, answer_field};
 
     for (auto* field : fields) {
-        auto* copy_button = field->parentWidget()->findChild<QToolButton*>("credentialCopyButton");
+        auto* copy_button = field->parentWidget()->findChild<QToolButton*>("copyCredentialButton");
 
         QVERIFY(copy_button);
 

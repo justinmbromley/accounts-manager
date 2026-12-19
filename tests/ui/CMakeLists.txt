@@ -1,12 +1,13 @@
 # Account list model tests
 qt_add_executable(test_account_list_model
-    account_list_model_test.cpp
+    model/account_list_model_test.cpp
 )
 
 target_link_libraries(test_account_list_model
     PRIVATE
         Qt6::Test
         accounts_ui
+        accounts_core
 )
 
 add_test(
@@ -16,7 +17,7 @@ add_test(
 
 # Account dialog tests
 qt_add_executable(test_account_dialog
-    account_dialog_test.cpp
+    dialogs/account_dialog_test.cpp
 )
 
 target_link_libraries(test_account_dialog
@@ -32,7 +33,7 @@ add_test(
 
 # Account main window tests
 qt_add_executable(test_account_main_window
-    account_main_window_test.cpp
+    windows/account_main_window_test.cpp
 )
 
 target_link_libraries(test_account_main_window
@@ -51,7 +52,7 @@ add_test(
 
 # Credential widget tests
 qt_add_executable(test_credential_widget
-    credential_widget_test.cpp
+    widgets/credential_widget_test.cpp
 )
 
 target_link_libraries(test_credential_widget

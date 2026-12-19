@@ -2,9 +2,9 @@
 
 #include "Account.h"
 #include "AccountDialog.h"
+#include "AccountErrors.h"
 #include "AccountListModel.h"
 #include "AccountService.h"
-#include "AccountSummary.h"
 #include "CredentialWidget.h"
 #include "ui_MainWindow.h"
 
@@ -63,6 +63,7 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     connect(ui_->editAccountButton, &QPushButton::clicked, this, &MainWindow::edit_account);
     connect(ui_->saveAccountButton, &QPushButton::clicked, this, &MainWindow::save_account);
     connect(ui_->cancelEditButton, &QPushButton::clicked, this, &MainWindow::cancel_edit);
+    connect(ui_->deleteAccountButton, &QPushButton::clicked, this, &MainWindow::delete_account);
 
     // CREDENTIAL VISIBILITY
     connect(ui_->toggleSecretsButton, &QPushButton::clicked, this, &MainWindow::toggle_secrets_visibility);
@@ -480,6 +481,80 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     }
 
     QMainWindow::closeEvent(event);
+}
+
+// ACCOUNT DELETION
+void MainWindow::delete_account() {
+    // Prevent deletion without a selected account or during editing.
+    if (!selected_account_id_ || editing_account_id_) {
+        return;
+    }
+
+    // Preserve the identity of the account being deleted.
+    const auto account_id = *selected_account_id_;
+
+    // Confirm before permanently deleting the account.
+    QMessageBox confirmation{this};
+
+    confirmation.setIcon(QMessageBox::Warning);
+    confirmation.setWindowTitle("Delete account?");
+    confirmation.setTextFormat(Qt::PlainText);
+
+    confirmation.setText(QString("Delete \"%1\"?").arg(ui_->accountNameLabel->text()));
+
+    confirmation.setInformativeText("All credentials associated with this account will also be deleted.\n\n"
+                                    "This action cannot be undone.");
+
+    auto* delete_button = confirmation.addButton("Delete account", QMessageBox::DestructiveRole);
+
+    auto* cancel_button = confirmation.addButton(QMessageBox::Cancel);
+
+    // Prevent accidental deletion through Enter or Escape.
+    confirmation.setDefaultButton(cancel_button);
+    confirmation.setEscapeButton(cancel_button);
+
+    confirmation.exec();
+
+    // Stop account deletion unless explicitly confirmed.
+    if (confirmation.clickedButton() != delete_button) {
+        return;
+    }
+
+    try {
+        // Delete the account through the service.
+        const auto result = service_.delete_account(account_id);
+
+        if (!result) {
+            if (result.error() != core::DeleteAccountError::NotFound) {
+                QMessageBox::warning(this, "Account deletion failed", "Unable to delete the account.");
+
+                return;
+            }
+
+            QMessageBox::warning(this, "Account deletion failed", "The selected account no longer exists.");
+        }
+
+    } catch (const std::exception&) {
+        QMessageBox::critical(this, "Account deletion failed",
+                              "An unexpected error occurred while deleting "
+                              "the account.");
+
+        return;
+    }
+
+    // Remove the outdated account selection and details.
+    ui_->accountListView->selectionModel()->clear();
+    clear_account_details();
+
+    try {
+        // Refresh the account list after deletion.
+        refresh_accounts();
+
+    } catch (const std::exception&) {
+        QMessageBox::warning(this, "Account list refresh failed",
+                             "The account no longer exists, but the account "
+                             "list could not be refreshed.");
+    }
 }
 
 } // namespace ui

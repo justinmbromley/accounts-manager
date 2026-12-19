@@ -167,6 +167,16 @@ private:
      */
     void select_account(const core::AccountId& id);
 
+    // ACCOUNT DELETION
+    /**
+     * Confirms and deletes the currently selected account.
+     *
+     * All credentials associated with the account are also
+     * removed. The account list is refreshed after successful
+     * deletion.
+     */
+    void delete_account();
+
     // MEMBER VARIABLES
 
     // Provides access to the widgets defined in MainWindow.ui.

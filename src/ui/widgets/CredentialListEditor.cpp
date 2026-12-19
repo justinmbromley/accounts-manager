@@ -138,8 +138,8 @@ void CredentialListEditor::append_row(const core::Credential* existing) {
     rows_.push_back(row);
     ui_->credentialsLayout->insertWidget(index, row);
 
-    // Qt's parent-child ownership now manages the widget.
-    owner.release();
+    // Relinquish temporary ownership to Qt's parent-child system.
+    static_cast<void>(owner.release());
 
     update_tab_order();
 
