@@ -17,6 +17,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
@@ -439,6 +440,15 @@ void MainWindow::update_visibility_button() {
 }
 
 void MainWindow::clear_account_details() {
+    // Clear the account list selection without re-entering the selection handler.
+    auto* selection_model = ui_->accountListView->selectionModel();
+
+    {
+        const QSignalBlocker blocker{selection_model};
+
+        selection_model->clear();
+    }
+
     // Reset the identity of the currently selected account.
     selected_account_id_.reset();
 
