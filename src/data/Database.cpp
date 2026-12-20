@@ -9,7 +9,7 @@
 
 namespace data {
 
-QSqlDatabase open_database(const QString& path) {
+QSqlDatabase open_database(const QString& path, const QString& master_password) {
     QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE");
     db.setDatabaseName(path);
 
@@ -103,6 +103,11 @@ bool initialise_schema(QSqlDatabase& db) {
     }
 
     return true;
+}
+
+void close_database(QSqlDatabase& db) {
+    // TODO: Close and remove the database connection.
+    (void)db;
 }
 
 } // namespace data
