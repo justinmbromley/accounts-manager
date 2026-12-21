@@ -1,5 +1,6 @@
 #include "CreateVaultDialog.h"
 
+#include "MasterPasswordValidator.h"
 #include "SecretEdit.h"
 #include "ui_CreateVaultDialog.h"
 
@@ -51,33 +52,83 @@ CreateVaultDialog::CreateVaultDialog(QWidget* parent) :
 CreateVaultDialog::~CreateVaultDialog() = default;
 
 // MASTER PASSWORD
-QString CreateVaultDialog::master_password() const {
-    // TODO: Retrieve the entered password without modifying it.
-    return {};
-}
+QString CreateVaultDialog::master_password() const { return ui_->passwordLineEdit->text(); }
 
 // ERROR FEEDBACK
 void CreateVaultDialog::show_error(const QString& message) {
-    // TODO: Display vault creation failures.
-    (void)message;
+    ui_->creationErrorLabel->setText(message);
+    ui_->creationErrorLabel->setVisible(!message.isEmpty());
 }
 
 // DIALOG ACCEPTANCE
 void CreateVaultDialog::accept() {
-    // TODO: Validate both password inputs before acceptance.
+    // Clear any previous vault creation failure.
+    ui_->creationErrorLabel->hide();
+
+    // Validate both inputs and display all validation errors.
+    if (auto* invalid_input = validate_inputs(true)) {
+        invalid_input->setFocus(Qt::OtherFocusReason);
+        return;
+    }
+
+    // Accept only when both inputs are valid.
     QDialog::accept();
 }
 
 // INPUT VALIDATION
 QWidget* CreateVaultDialog::validate_inputs(bool show_all_errors) {
-    // TODO: Validate the password and its confirmation.
-    (void)show_all_errors;
+    const QString password = ui_->passwordLineEdit->text();
+    const QString confirmation = ui_->confirmationLineEdit->text();
 
-    return nullptr;
+    QWidget* first_invalid_input = nullptr;
+
+    // Validate the master password.
+    QString password_error;
+
+    if (password.isEmpty()) {
+        password_error = "Enter a master password.";
+    } else if (!core::is_valid_master_password(password)) {
+        password_error = "The master password does not meet the requirements.";
+    }
+
+    if (!password_error.isEmpty()) {
+        first_invalid_input = ui_->passwordLineEdit;
+    }
+
+    // Update the password error if previously displayed or requested.
+    if (show_all_errors || !ui_->passwordErrorLabel->isHidden()) {
+        ui_->passwordErrorLabel->setText(password_error);
+        ui_->passwordErrorLabel->setVisible(!password_error.isEmpty());
+    }
+
+    // Validate the password confirmation.
+    QString confirmation_error;
+
+    if (confirmation.isEmpty()) {
+        confirmation_error = "Confirm your master password.";
+    } else if (confirmation != password) {
+        confirmation_error = "Passwords do not match.";
+    }
+
+    // Preserve the first invalid input in keyboard navigation order.
+    if (!confirmation_error.isEmpty() && !first_invalid_input) {
+        first_invalid_input = ui_->confirmationLineEdit;
+    }
+
+    // Update the confirmation error if previously displayed or requested.
+    if (show_all_errors || !ui_->confirmationErrorLabel->isHidden()) {
+        ui_->confirmationErrorLabel->setText(confirmation_error);
+        ui_->confirmationErrorLabel->setVisible(!confirmation_error.isEmpty());
+    }
+
+    return first_invalid_input;
 }
 
 void CreateVaultDialog::refresh_validation_errors() {
-    // TODO: Update previously displayed validation errors.
-}
+    // Clear outdated vault creation feedback when inputs change.
+    ui_->creationErrorLabel->hide();
 
+    // Refresh existing validation errors without introducing new ones.
+    validate_inputs(false);
+}
 } // namespace ui
