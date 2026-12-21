@@ -32,11 +32,6 @@ add_ui_test(test_account_list_model
     accounts_core
 )
 
-# DIALOGS
-add_ui_test(test_account_dialog
-    dialogs/account_dialog_test.cpp
-)
-
 # EDITORS
 add_ui_test(test_account_editor
     editors/account_editor_test.cpp
@@ -68,4 +63,13 @@ add_ui_test(test_account_main_window
     windows/account_main_window_test.cpp
     accounts_core
     accounts_data
+)
+
+# DIALOGS
+add_ui_test(test_account_dialog
+    dialogs/account_dialog_test.cpp
+)
+
+add_ui_test(test_create_vault_dialog
+    dialogs/create_vault_dialog_test.cpp
 )
