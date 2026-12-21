@@ -16,6 +16,13 @@ find_package(Qt6 REQUIRED COMPONENTS
     Widgets
 )
 
+# SQLCipher driver configuration.
+set(SQLCIPHER_PLUGIN_DIR "${PROJECT_SOURCE_DIR}/plugins")
+
+if(NOT EXISTS "${SQLCIPHER_PLUGIN_DIR}/sqldrivers/libqsqlite.so")
+    message(FATAL_ERROR "SQLCipher Qt driver is missing")
+endif()
+
 enable_testing()
 
 add_subdirectory(src)

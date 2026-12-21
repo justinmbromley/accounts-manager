@@ -42,3 +42,10 @@ add_test(
     NAME test_database
     COMMAND test_database
 )
+
+set_tests_properties(
+    test_sqlite_account_repository
+    test_database
+    PROPERTIES
+        ENVIRONMENT "QT_PLUGIN_PATH=${PROJECT_SOURCE_DIR}/plugins"
+)

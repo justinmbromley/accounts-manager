@@ -16,8 +16,54 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt update
-          sudo apt install -y cmake g++ ninja-build qt6-base-dev
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            g++ \
+            ninja-build \
+            git \
+            qt6-base-dev \
+            qt6-base-dev-tools \
+            qt6-base-private-dev \
+            qmake6 \
+            sqlcipher \
+            libsqlcipher-dev
+
+      - name: Build SQLCipher Qt driver
+        run: |
+          QT_VERSION=$(qmake6 -query QT_VERSION)
+
+          echo "Installed Qt version: $QT_VERSION"
+
+          git clone --depth 1 --branch "v${QT_VERSION}" \
+            https://github.com/qt/qtbase.git \
+            "$RUNNER_TEMP/qtbase"
+
+          SQLCIPHER_INCLUDE_DIR=$(dirname "$(dpkg -L libsqlcipher-dev | grep '/sqlite3.h$' | head -n 1)")
+          SQLCIPHER_LIBRARY=$(dpkg -L libsqlcipher-dev | grep '/libsqlcipher.so$' | head -n 1)
+
+          /usr/lib/qt6/bin/qt-cmake \
+            -S "$RUNNER_TEMP/qtbase/src/plugins/sqldrivers" \
+            -B "$RUNNER_TEMP/qt-sqlcipher-build" \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFEATURE_system_sqlite=ON \
+            -DSQLite3_INCLUDE_DIR="$SQLCIPHER_INCLUDE_DIR" \
+            -DSQLite3_LIBRARY="$SQLCIPHER_LIBRARY"
+
+          cmake --build "$RUNNER_TEMP/qt-sqlcipher-build" \
+            --target QSQLiteDriverPlugin
+
+          mkdir -p plugins/sqldrivers
+
+          cp "$(find "$RUNNER_TEMP/qt-sqlcipher-build" \
+            -name libqsqlite.so -print -quit)" \
+            plugins/sqldrivers/
+
+      - name: Verify SQLCipher driver
+        run: |
+          ldd plugins/sqldrivers/libqsqlite.so
+          ldd plugins/sqldrivers/libqsqlite.so | grep libsqlcipher
 
       - name: Configure CMake
         run: cmake -S . -B build -G Ninja
@@ -27,6 +73,6 @@ jobs:
 
       - name: Run tests
         env:
-          # Run Qt widget tests without a graphical display.
           QT_QPA_PLATFORM: offscreen
+          QT_PLUGIN_PATH: ${{ github.workspace }}/plugins
         run: ctest --test-dir build --output-on-failure

@@ -26,6 +26,9 @@ namespace {
  * Allows ordering tests to distinguish credential position
  * from UUID ordering.
  */
+
+const QString TEST_MASTER_PASSWORD = QStringLiteral("test-master-password");
+
 core::Credential credential_with_id(core::CredentialType type, core::CredentialValue value, const QString& id) {
     core::Credential credential{type, std::move(value)};
 
@@ -113,7 +116,7 @@ private:
 
 // Database boilerplate
 void SqliteAccountRepositoryTest::init() {
-    db_ = data::open_database(":memory:");
+    db_ = data::open_database(":memory:", TEST_MASTER_PASSWORD);
 
     QVERIFY(data::initialise_schema(db_));
 }
@@ -963,7 +966,7 @@ void SqliteAccountRepositoryTest::account_persistence_test() {
          core::Credential{core::CredentialType::SecretQA, core::SecretQA{"Favourite colour?", "Blue"}}}};
 
     // Open the file-based database.
-    db_ = data::open_database(path);
+    db_ = data::open_database(path, TEST_MASTER_PASSWORD);
 
     QVERIFY(data::initialise_schema(db_));
 
@@ -978,7 +981,7 @@ void SqliteAccountRepositoryTest::account_persistence_test() {
     close_connection();
 
     // Reopen the same database file.
-    db_ = data::open_database(path);
+    db_ = data::open_database(path, TEST_MASTER_PASSWORD);
 
     {
         data::SqliteAccountRepository repository{db_};

@@ -13,7 +13,7 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
 
     try {
-        auto db = data::open_database(data::DATABASE_FILENAME);
+        auto db = data::open_database(data::DATABASE_FILENAME, QStringLiteral("test-master-password"));
 
         if (!data::initialise_schema(db)) {
             qCritical() << "Failed to initialise database schema.";

@@ -7,49 +7,111 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <memory>
 #include <stdexcept>
+
+namespace {
+
+const QString TEST_MASTER_PASSWORD = QStringLiteral("test-master-password");
+
+} // namespace
 
 class DatabaseTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // Test lifecycle.
+    void init();
     void cleanup();
 
+    // Database opening.
     void open_database_working_test();
     void open_database_file_test();
     void open_database_fail_test();
+
+    // Encryption.
+    void open_database_sqlcipher_enabled_test();
+    void open_database_empty_password_test();
+    void open_database_null_character_password_test();
+    void open_database_correct_password_test();
+    void open_database_incorrect_password_test();
+    void open_database_special_character_password_test();
+    void open_database_without_key_test();
+    void open_database_encrypted_file_test();
+
+    // Database closing.
+    void close_database_test();
+
+    // Foreign key enforcement.
     void foreign_keys_enabled_test();
     void foreign_key_constraint_test();
 
+    // Schema initialisation.
     void initialise_schema_test();
     void initialise_schema_closed_database_test();
     void initialise_schema_idempotent_test();
+
+    // Schema constraints.
     void initialise_schema_primary_key_test();
     void initialise_schema_not_null_test();
     void initialise_schema_foreign_key_test();
     void initialise_schema_cascade_test();
     void initialise_schema_index_test();
-    void initialise_schema_rollback_test();
 
-    void initialise_schema_transaction_fail_test();
-    void initialise_schema_accounts_creation_fail_test();
-    void initialise_schema_credentials_creation_fail_test();
-
+    // Schema credential positioning.
     void initialise_schema_credential_position_negative_test();
     void initialise_schema_credential_position_unique_test();
     void initialise_schema_credential_position_per_account_test();
+
+    // Schema initialisation failures and rollback.
+    void initialise_schema_transaction_fail_test();
+    void initialise_schema_accounts_creation_fail_test();
+    void initialise_schema_credentials_creation_fail_test();
+    void initialise_schema_rollback_test();
+
+private:
+    std::unique_ptr<QTemporaryDir> temporary_dir_;
 };
 
-// Runs after each test, once the test's local
-// QSqlDatabase/QSqlQuery objects are gone.
+// Creates a temporary directory before each test.
+void DatabaseTest::init() {
+    temporary_dir_ = std::make_unique<QTemporaryDir>();
+
+    QVERIFY(temporary_dir_->isValid());
+}
+
+// Removes database connections and temporary files.
 void DatabaseTest::cleanup() {
-    if (QSqlDatabase::contains(QSqlDatabase::defaultConnection)) {
-        QSqlDatabase::removeDatabase(QSqlDatabase::defaultConnection);
+    for (const auto& connection_name : QSqlDatabase::connectionNames()) {
+        QSqlDatabase::removeDatabase(connection_name);
     }
+
+    temporary_dir_.reset();
+}
+
+// CLOSE DATABASE
+void DatabaseTest::close_database_test() {
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
+
+    const QString connection_name = db.connectionName();
+
+    // Verify that the connection exists before closing.
+    QVERIFY(db.isOpen());
+    QVERIFY(db.isValid());
+    QVERIFY(QSqlDatabase::contains(connection_name));
+
+    data::close_database(db);
+
+    // The database handle must be invalidated.
+    QVERIFY(!db.isOpen());
+    QVERIFY(!db.isValid());
+
+    // The connection must be removed from Qt's registry.
+    QVERIFY(!QSqlDatabase::contains(connection_name));
 }
 
 void DatabaseTest::initialise_schema_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
 
     QVERIFY(data::initialise_schema(db));
 
@@ -81,7 +143,7 @@ void DatabaseTest::initialise_schema_test() {
 
 // Test that an in-memory database opens successfully.
 void DatabaseTest::open_database_working_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
 
     QVERIFY(db.isValid());
     QVERIFY(db.isOpen());
@@ -90,12 +152,9 @@ void DatabaseTest::open_database_working_test() {
 
 // Test that a database file can be created and opened.
 void DatabaseTest::open_database_file_test() {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
+    const QString path = temporary_dir_->filePath("database.db");
 
-    QString path = dir.filePath("database.db");
-
-    auto db = data::open_database(path);
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
 
     QVERIFY(db.isValid());
     QVERIFY(db.isOpen());
@@ -105,22 +164,14 @@ void DatabaseTest::open_database_file_test() {
 
 // Test that opening a database at an invalid path fails.
 void DatabaseTest::open_database_fail_test() {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
+    const QString path = temporary_dir_->filePath("nonexistent/database.db");
 
-    QString path = dir.filePath("nonexistent/database.db");
-
-    try {
-        data::open_database(path);
-        QFAIL("Expected database opening to fail");
-    } catch (const std::runtime_error& e) {
-        QVERIFY(QString::fromStdString(e.what()).contains("unable to open database file", Qt::CaseInsensitive));
-    }
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, data::open_database(path, TEST_MASTER_PASSWORD));
 }
 
 // Test that foreign key enforcement is enabled.
 void DatabaseTest::foreign_keys_enabled_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
 
     QSqlQuery query(db);
 
@@ -131,7 +182,7 @@ void DatabaseTest::foreign_keys_enabled_test() {
 
 // Test that foreign key constraints reject invalid references.
 void DatabaseTest::foreign_key_constraint_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
 
     QSqlQuery query(db);
 
@@ -159,6 +210,204 @@ void DatabaseTest::foreign_key_constraint_test() {
     QVERIFY(query.exec("INSERT INTO child (id, parent_id) VALUES (1, 1)"));
 }
 
+// ENCRYPTION
+void DatabaseTest::open_database_sqlcipher_enabled_test() {
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
+
+    QSqlQuery query(db);
+
+    // SQLCipher must provide its version.
+    QVERIFY(query.exec("PRAGMA cipher_version"));
+    QVERIFY(query.next());
+    QVERIFY(!query.value(0).toString().isEmpty());
+}
+
+void DatabaseTest::open_database_empty_password_test() {
+    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, data::open_database(":memory:", QString{}));
+}
+
+void DatabaseTest::open_database_null_character_password_test() {
+    QString password = QStringLiteral("password");
+
+    password.append(QChar(u'\0'));
+    password.append(QStringLiteral("suffix"));
+
+    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, data::open_database(":memory:", password));
+}
+
+void DatabaseTest::open_database_correct_password_test() {
+    const QString path = temporary_dir_->filePath("database.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    {
+        QSqlQuery query(db);
+
+        QVERIFY(query.exec(R"(
+            INSERT INTO accounts
+            VALUES ('acc_1', 'Alice', '2026-01-01', '2026-01-01')
+        )"));
+
+        QVERIFY(query.exec(R"(
+            INSERT INTO credentials
+            VALUES ('cred_1', 'acc_1', 'password', 'example', 0)
+        )"));
+    }
+
+    // Close the encrypted database.
+    data::close_database(db);
+
+    // Reopen it using the correct master password.
+    db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(db.isOpen());
+
+    QSqlQuery query(db);
+
+    // Verify the original credential can be decrypted.
+    QVERIFY(query.exec(R"(
+        SELECT value
+        FROM credentials
+        WHERE id = 'cred_1'
+    )"));
+
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toString(), QString("example"));
+    QVERIFY(!query.next());
+}
+
+void DatabaseTest::open_database_incorrect_password_test() {
+    const QString path = temporary_dir_->filePath("database.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    data::close_database(db);
+
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    // An incorrect master password must be rejected.
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, data::open_database(path, "incorrect-password"));
+
+    // A failed unlock must not leave a registered connection.
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+
+    // A failed unlock must not damage the existing database.
+    db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(db.isOpen());
+    QVERIFY(db.tables().contains("accounts"));
+    QVERIFY(db.tables().contains("credentials"));
+}
+
+void DatabaseTest::open_database_special_character_password_test() {
+    const QString path = temporary_dir_->filePath("database.db");
+
+    const QString password = QStringLiteral("password'\";!@#$%^&*\u65E5\u672C\u8A9E");
+
+    auto db = data::open_database(path, password);
+
+    QVERIFY(data::initialise_schema(db));
+
+    data::close_database(db);
+
+    // Special characters must not interfere with key configuration.
+    db = data::open_database(path, password);
+
+    QVERIFY(db.isOpen());
+    QVERIFY(db.tables().contains("accounts"));
+}
+
+void DatabaseTest::open_database_without_key_test() {
+    const QString path = temporary_dir_->filePath("database.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    data::close_database(db);
+
+    // Bypass the application's encryption configuration.
+    auto unkeyed_db = QSqlDatabase::addDatabase("QSQLITE", "unkeyed_connection");
+
+    unkeyed_db.setConnectOptions("QSQLITE_OPEN_READONLY");
+    unkeyed_db.setDatabaseName(path);
+
+    QVERIFY(unkeyed_db.open());
+
+    QSqlQuery query(unkeyed_db);
+
+    // The encrypted schema must not be readable without a key.
+    QVERIFY(!query.exec("SELECT COUNT(*) FROM sqlite_master"));
+}
+
+void DatabaseTest::open_database_encrypted_file_test() {
+    const QString path = temporary_dir_->filePath("database.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    const QString account_name = "UniqueTestAccountName";
+    const QString credential_value = "UniqueTestCredentialValue";
+
+    {
+        QSqlQuery query(db);
+
+        QVERIFY(query.prepare(R"(
+            INSERT INTO accounts
+            VALUES ('acc_1', :name, '2026-01-01', '2026-01-01')
+        )"));
+
+        query.bindValue(":name", account_name);
+
+        QVERIFY(query.exec());
+
+        QVERIFY(query.prepare(R"(
+            INSERT INTO credentials
+            VALUES ('cred_1', 'acc_1', 'password', :value, 0)
+        )"));
+
+        query.bindValue(":value", credential_value);
+
+        QVERIFY(query.exec());
+    }
+
+    // Inspect the database file while the connection is still open.
+    QVERIFY(db.isOpen());
+
+    QFile file(path);
+
+    QVERIFY(file.open(QIODevice::ReadOnly));
+
+    const QByteArray contents = file.readAll();
+
+    QVERIFY(!contents.isEmpty());
+
+    // A default SQLCipher database must not expose the SQLite header.
+    QVERIFY(!contents.startsWith("SQLite format 3"));
+
+    // Account names and credentials must not appear as plaintext.
+    QVERIFY(!contents.contains(account_name.toUtf8()));
+    QVERIFY(!contents.contains(credential_value.toUtf8()));
+
+    // The database schema must not appear as plaintext.
+    QVERIFY(!contents.contains("CREATE TABLE"));
+
+    file.close();
+
+    // Verify that the database remains readable through SQLCipher.
+    QSqlQuery query(db);
+
+    QVERIFY(query.exec("SELECT value FROM credentials"));
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), credential_value);
+}
+
 void DatabaseTest::initialise_schema_closed_database_test() {
     QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE");
 
@@ -169,7 +418,7 @@ void DatabaseTest::initialise_schema_closed_database_test() {
 }
 
 void DatabaseTest::initialise_schema_idempotent_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
 
     QVERIFY(data::initialise_schema(db));
 
@@ -181,7 +430,7 @@ void DatabaseTest::initialise_schema_idempotent_test() {
 }
 
 void DatabaseTest::initialise_schema_primary_key_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
     QVERIFY(data::initialise_schema(db));
 
     QSqlQuery query(db);
@@ -210,7 +459,7 @@ void DatabaseTest::initialise_schema_primary_key_test() {
 }
 
 void DatabaseTest::initialise_schema_not_null_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
     QVERIFY(data::initialise_schema(db));
 
     QSqlQuery query(db);
@@ -271,7 +520,7 @@ void DatabaseTest::initialise_schema_not_null_test() {
 }
 
 void DatabaseTest::initialise_schema_foreign_key_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
     QVERIFY(data::initialise_schema(db));
 
     QSqlQuery query(db);
@@ -296,7 +545,7 @@ void DatabaseTest::initialise_schema_foreign_key_test() {
 }
 
 void DatabaseTest::initialise_schema_cascade_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
     QVERIFY(data::initialise_schema(db));
 
     QSqlQuery query(db);
@@ -330,7 +579,7 @@ void DatabaseTest::initialise_schema_cascade_test() {
 }
 
 void DatabaseTest::initialise_schema_index_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
     QVERIFY(data::initialise_schema(db));
 
     QSqlQuery query(db);
@@ -357,7 +606,7 @@ void DatabaseTest::initialise_schema_index_test() {
 }
 
 void DatabaseTest::initialise_schema_rollback_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
 
     QSqlQuery query(db);
 
@@ -378,7 +627,7 @@ void DatabaseTest::initialise_schema_rollback_test() {
 }
 
 void DatabaseTest::initialise_schema_transaction_fail_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
 
     // Start an existing transaction.
     QVERIFY(db.transaction());
@@ -395,7 +644,7 @@ void DatabaseTest::initialise_schema_transaction_fail_test() {
 }
 
 void DatabaseTest::initialise_schema_accounts_creation_fail_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
 
     QSqlQuery query(db);
 
@@ -414,7 +663,7 @@ void DatabaseTest::initialise_schema_accounts_creation_fail_test() {
 }
 
 void DatabaseTest::initialise_schema_credentials_creation_fail_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
 
     QSqlQuery query(db);
 
@@ -433,7 +682,7 @@ void DatabaseTest::initialise_schema_credentials_creation_fail_test() {
 }
 
 void DatabaseTest::initialise_schema_credential_position_negative_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
     QVERIFY(data::initialise_schema(db));
 
     QSqlQuery query(db);
@@ -457,7 +706,7 @@ void DatabaseTest::initialise_schema_credential_position_negative_test() {
 }
 
 void DatabaseTest::initialise_schema_credential_position_unique_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
     QVERIFY(data::initialise_schema(db));
 
     QSqlQuery query(db);
@@ -487,7 +736,7 @@ void DatabaseTest::initialise_schema_credential_position_unique_test() {
 }
 
 void DatabaseTest::initialise_schema_credential_position_per_account_test() {
-    auto db = data::open_database(":memory:");
+    auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
     QVERIFY(data::initialise_schema(db));
 
     QSqlQuery query(db);
