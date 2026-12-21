@@ -11,3 +11,14 @@ target_link_libraries(accounts_manager
     PRIVATE Qt6::Core
     PRIVATE Qt6::Widgets
 )
+
+add_custom_command(TARGET accounts_manager POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+        "$<TARGET_FILE_DIR:accounts_manager>/plugins/sqldrivers"
+
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${PROJECT_SOURCE_DIR}/plugins/sqldrivers/libqsqlite.so"
+        "$<TARGET_FILE_DIR:accounts_manager>/plugins/sqldrivers/libqsqlite.so"
+
+    VERBATIM
+)

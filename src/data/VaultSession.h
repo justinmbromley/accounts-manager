@@ -97,6 +97,18 @@ public:
      */
     [[nodiscard]] bool is_unlocked() const;
 
+    /**
+     * @brief Returns a handle to the unlocked vault's database connection.
+     *
+     * The returned handle shares the existing database connection rather
+     * than opening a new connection. All external handles and queries
+     * must be released before locking the vault.
+     *
+     * @return A handle to the unlocked database connection.
+     * @throws std::logic_error If the vault is locked.
+     */
+    [[nodiscard]] QSqlDatabase database() const;
+
 private:
     QString path_;    ///< File path of the vault database.
     QSqlDatabase db_; ///< Database connection owned by the session.

@@ -64,6 +64,11 @@ private slots:
     // Additional resource management tests.
     void multiple_vault_sessions_test();
 
+    // Database access.
+    void database_unlocked_test();
+    void database_locked_test();
+    void database_after_lock_test();
+
 private:
     void create_existing_vault();
 
@@ -513,6 +518,71 @@ void VaultSessionTest::multiple_vault_sessions_test() {
     first_session.lock();
 
     QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+}
+
+// DATABASE ACCESS
+void VaultSessionTest::database_unlocked_test() {
+    data::VaultSession session(path_);
+
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    // Retrieve the unlocked database connection.
+    auto db = session.database();
+
+    // Verify that the returned connection is valid and open.
+    QVERIFY(db.isValid());
+    QVERIFY(db.isOpen());
+    QCOMPARE(db.databaseName(), path_);
+
+    // Retrieving the database must not create another connection.
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+
+    // Verify that the connection can execute queries.
+    QSqlQuery query(db);
+
+    QVERIFY(query.exec("SELECT COUNT(*) FROM accounts"));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toInt(), 0);
+}
+
+void VaultSessionTest::database_locked_test() {
+    data::VaultSession session(path_);
+
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    QVERIFY(!session.is_unlocked());
+
+    // Accessing a locked vault must be rejected.
+    QVERIFY_THROWS_EXCEPTION(std::logic_error, static_cast<void>(session.database()));
+
+    // Attempting database access must not unlock the vault.
+    QVERIFY(!session.is_unlocked());
+
+    // No database connection should have been created.
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+}
+
+void VaultSessionTest::database_after_lock_test() {
+    data::VaultSession session(path_);
+
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    {
+        // Verify that the database is accessible while unlocked.
+        auto db = session.database();
+
+        QVERIFY(db.isOpen());
+    }
+
+    // Lock the vault after releasing the external database handle.
+    session.lock();
+
+    QVERIFY(!session.is_unlocked());
+
+    // Database access must be rejected after locking.
+    QVERIFY_THROWS_EXCEPTION(std::logic_error, static_cast<void>(session.database()));
 }
 
 QTEST_GUILESS_MAIN(VaultSessionTest)

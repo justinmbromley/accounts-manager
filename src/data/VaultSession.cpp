@@ -122,4 +122,6 @@ bool VaultSession::exists() const { return QFile::exists(path_); }
 
 bool VaultSession::is_unlocked() const { return db_.isOpen(); }
 
+QSqlDatabase VaultSession::database() const { return QSqlDatabase{}; }
+
 } // namespace data
