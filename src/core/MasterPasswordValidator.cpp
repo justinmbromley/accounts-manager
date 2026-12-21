@@ -3,10 +3,7 @@
 namespace core {
 
 bool is_valid_master_password(const QString& password) {
-    // TODO: Validate the master password format.
-    (void)password;
-
-    return false;
+    return !password.isEmpty() && !password.contains(QChar(u'\0')) && !password.startsWith("x'", Qt::CaseInsensitive);
 }
 
 } // namespace core
