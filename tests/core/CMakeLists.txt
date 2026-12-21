@@ -85,4 +85,18 @@ target_link_libraries(test_credential_validator
 
 add_test(NAME test_credential_validator COMMAND test_credential_validator)
 
+# Master password validation
+qt_add_executable(test_master_password_validator
+    master_password_validator_test.cpp
+)
 
+target_link_libraries(test_master_password_validator
+    PRIVATE
+        Qt6::Test
+        accounts_core
+)
+
+add_test(
+    NAME test_master_password_validator
+    COMMAND test_master_password_validator
+)

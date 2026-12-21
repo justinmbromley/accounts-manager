@@ -17,6 +17,8 @@ add_library(accounts_core
     AccountRepository.h
     AccountErrors.h
     ids/EntityIds.h
+    MasterPasswordValidator.h
+    MasterPasswordValidator.cpp
 )
 
 target_link_libraries(accounts_core
