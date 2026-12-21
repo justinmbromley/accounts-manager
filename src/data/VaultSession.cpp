@@ -122,6 +122,14 @@ bool VaultSession::exists() const { return QFile::exists(path_); }
 
 bool VaultSession::is_unlocked() const { return db_.isOpen(); }
 
-QSqlDatabase VaultSession::database() const { return QSqlDatabase{}; }
+QSqlDatabase VaultSession::database() const {
+    // Prevent access to the database while the vault is locked.
+    if (!is_unlocked()) {
+        throw std::logic_error("Vault is locked");
+    }
+
+    // Return a handle to the existing unlocked database connection.
+    return db_;
+}
 
 } // namespace data
