@@ -1,4 +1,5 @@
 #include "Database.h"
+#include "MasterPasswordValidator.h"
 
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -11,16 +12,8 @@
 namespace data {
 
 QSqlDatabase open_database(const QString& path, const QString& master_password) {
-    if (master_password.isEmpty()) {
-        throw std::invalid_argument("Master password cannot be empty");
-    }
-
-    if (master_password.contains(QChar(u'\0'))) {
-        throw std::invalid_argument("Master password cannot contain null characters");
-    }
-
-    if (master_password.startsWith("x'", Qt::CaseInsensitive)) {
-        throw std::invalid_argument("Unsupported master password format");
+    if (!core::is_valid_master_password(master_password)) {
+        throw std::invalid_argument("Invalid master password");
     }
 
     QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString());
