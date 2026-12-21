@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QScopeGuard>
 #include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -48,6 +49,20 @@ private slots:
 
     // Resource management.
     void vault_session_destruction_test();
+
+    // Additional vault creation tests.
+    void create_vault_invalid_password_test();
+    void create_vault_empty_path_test();
+    void create_vault_memory_path_test();
+
+    // Additional vault unlocking tests.
+    void unlock_invalid_password_test();
+    void unlock_already_unlocked_test();
+    void unlock_missing_schema_test();
+    void unlock_database_failure_test();
+
+    // Additional resource management tests.
+    void multiple_vault_sessions_test();
 
 private:
     void create_existing_vault();
@@ -324,6 +339,180 @@ void VaultSessionTest::vault_session_destruction_test() {
 
     // Destruction must not delete the vault.
     QVERIFY(QFile::exists(path_));
+}
+
+void VaultSessionTest::create_vault_invalid_password_test() {
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    data::VaultSession session(path_);
+
+    const auto result = session.create(QString{});
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::CreateVaultError::InvalidPassword);
+
+    // Failed creation must not leave an incomplete vault.
+    QVERIFY(!session.exists());
+    QVERIFY(!session.is_unlocked());
+    QVERIFY(!QFile::exists(path_));
+
+    // No connection should have been leaked.
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+
+    // A subsequent valid creation must succeed.
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    QVERIFY(session.exists());
+    QVERIFY(session.is_unlocked());
+}
+
+void VaultSessionTest::create_vault_empty_path_test() {
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    data::VaultSession session(QString{});
+
+    const auto result = session.create(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::CreateVaultError::DatabaseError);
+
+    QVERIFY(!session.exists());
+    QVERIFY(!session.is_unlocked());
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+}
+
+void VaultSessionTest::create_vault_memory_path_test() {
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    data::VaultSession session(":memory:");
+
+    const auto result = session.create(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::CreateVaultError::DatabaseError);
+
+    QVERIFY(!session.is_unlocked());
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+}
+
+void VaultSessionTest::unlock_invalid_password_test() {
+    QVERIFY_THROWS_NO_EXCEPTION(create_existing_vault());
+
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    data::VaultSession session(path_);
+
+    const auto result = session.unlock(QString{});
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::InvalidPassword);
+
+    QVERIFY(session.exists());
+    QVERIFY(!session.is_unlocked());
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+
+    // The vault must remain accessible.
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
+}
+
+void VaultSessionTest::unlock_already_unlocked_test() {
+    QVERIFY_THROWS_NO_EXCEPTION(create_existing_vault());
+
+    data::VaultSession session(path_);
+
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
+
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    const auto result = session.unlock(INCORRECT_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::AlreadyUnlocked);
+
+    // The original session must remain unlocked.
+    QVERIFY(session.is_unlocked());
+
+    // No additional connection should have been created.
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+}
+
+void VaultSessionTest::unlock_missing_schema_test() {
+    {
+        auto db = data::open_database(path_, TEST_MASTER_PASSWORD);
+
+        const auto cleanup = qScopeGuard([&db] { data::close_database(db); });
+
+        QSqlQuery query(db);
+
+        // Create an incomplete vault schema.
+        QVERIFY(query.exec("CREATE TABLE accounts (id TEXT)"));
+    }
+
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    data::VaultSession session(path_);
+
+    const auto result = session.unlock(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::DatabaseError);
+
+    QVERIFY(session.exists());
+    QVERIFY(!session.is_unlocked());
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+
+    // Rejecting an invalid vault must not delete it.
+    QVERIFY(QFile::exists(path_));
+}
+
+void VaultSessionTest::unlock_database_failure_test() {
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    data::VaultSession session(temporary_dir_->path());
+
+    const auto result = session.unlock(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::DatabaseError);
+
+    QVERIFY(!session.is_unlocked());
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+
+    QVERIFY(temporary_dir_->isValid());
+}
+
+void VaultSessionTest::multiple_vault_sessions_test() {
+    const QString second_path = temporary_dir_->filePath("second_vault.db");
+
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    data::VaultSession first_session(path_);
+    data::VaultSession second_session(second_path);
+
+    QVERIFY(first_session.create(TEST_MASTER_PASSWORD).has_value());
+    QVERIFY(second_session.create(INCORRECT_PASSWORD).has_value());
+
+    QVERIFY(first_session.is_unlocked());
+    QVERIFY(second_session.is_unlocked());
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count + 2);
+
+    // Locking one vault must not affect the other.
+    second_session.lock();
+
+    QVERIFY(first_session.is_unlocked());
+    QVERIFY(!second_session.is_unlocked());
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count + 1);
+
+    first_session.lock();
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
 }
 
 QTEST_GUILESS_MAIN(VaultSessionTest)
