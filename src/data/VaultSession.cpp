@@ -11,18 +11,16 @@ VaultSession::~VaultSession() {
     // TODO: Release database resources.
 }
 
-void VaultSession::create(const QString& master_password) {
-    // TODO: Create and initialise an encrypted vault.
+std::expected<void, CreateVaultError> VaultSession::create(const QString& master_password) {
     (void)master_password;
 
-    throw std::logic_error("Not implemented");
+    return std::unexpected(CreateVaultError::DatabaseError);
 }
 
-void VaultSession::unlock(const QString& master_password) {
-    // TODO: Open an existing encrypted vault.
+std::expected<void, UnlockVaultError> VaultSession::unlock(const QString& master_password) {
     (void)master_password;
 
-    throw std::logic_error("Not implemented");
+    return std::unexpected(UnlockVaultError::DatabaseError);
 }
 
 void VaultSession::lock() {

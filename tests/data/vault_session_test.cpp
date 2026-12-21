@@ -117,7 +117,7 @@ void VaultSessionTest::create_vault_test() {
     QVERIFY(!session.exists());
     QVERIFY(!session.is_unlocked());
 
-    QVERIFY_THROWS_NO_EXCEPTION(session.create(TEST_MASTER_PASSWORD));
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
 
     QVERIFY(session.exists());
     QVERIFY(session.is_unlocked());
@@ -128,7 +128,7 @@ void VaultSessionTest::create_vault_initialises_schema_test() {
     {
         data::VaultSession session(path_);
 
-        QVERIFY_THROWS_NO_EXCEPTION(session.create(TEST_MASTER_PASSWORD));
+        QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
     }
 
     // Inspect the newly created database.
@@ -148,13 +148,16 @@ void VaultSessionTest::create_existing_vault_test() {
     data::VaultSession session(path_);
 
     // Creating an existing vault must be rejected.
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error, session.create(INCORRECT_PASSWORD));
+    const auto result = session.create(INCORRECT_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::CreateVaultError::AlreadyExists);
 
     QVERIFY(session.exists());
     QVERIFY(!session.is_unlocked());
 
     // Verify the existing vault remains accessible.
-    QVERIFY_THROWS_NO_EXCEPTION(session.unlock(TEST_MASTER_PASSWORD));
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
 
     QVERIFY(session.is_unlocked());
 }
@@ -166,7 +169,10 @@ void VaultSessionTest::create_vault_invalid_path_test() {
 
     data::VaultSession session(invalid_path);
 
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error, session.create(TEST_MASTER_PASSWORD));
+    const auto result = session.create(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::CreateVaultError::DatabaseError);
 
     QVERIFY(!session.exists());
     QVERIFY(!session.is_unlocked());
@@ -183,7 +189,7 @@ void VaultSessionTest::unlock_vault_test() {
 
     QVERIFY(!session.is_unlocked());
 
-    QVERIFY_THROWS_NO_EXCEPTION(session.unlock(TEST_MASTER_PASSWORD));
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
 
     QVERIFY(session.exists());
     QVERIFY(session.is_unlocked());
@@ -196,7 +202,10 @@ void VaultSessionTest::unlock_incorrect_password_test() {
 
     const auto connection_count = QSqlDatabase::connectionNames().size();
 
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error, session.unlock(INCORRECT_PASSWORD));
+    const auto result = session.unlock(INCORRECT_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::DecryptionFailed);
 
     // A failed unlock must leave the vault locked.
     QVERIFY(session.exists());
@@ -206,7 +215,7 @@ void VaultSessionTest::unlock_incorrect_password_test() {
     QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
 
     // A subsequent correct unlock must still succeed.
-    QVERIFY_THROWS_NO_EXCEPTION(session.unlock(TEST_MASTER_PASSWORD));
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
 
     QVERIFY(session.is_unlocked());
 }
@@ -216,7 +225,10 @@ void VaultSessionTest::unlock_nonexistent_vault_test() {
 
     const auto connection_count = QSqlDatabase::connectionNames().size();
 
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error, session.unlock(TEST_MASTER_PASSWORD));
+    const auto result = session.unlock(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::NotFound);
 
     // Unlocking must not accidentally create a vault.
     QVERIFY(!session.exists());
@@ -235,7 +247,7 @@ void VaultSessionTest::lock_vault_test() {
 
     data::VaultSession session(path_);
 
-    QVERIFY_THROWS_NO_EXCEPTION(session.unlock(TEST_MASTER_PASSWORD));
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
 
     QVERIFY(session.is_unlocked());
 
@@ -277,7 +289,7 @@ void VaultSessionTest::unlock_after_lock_test() {
 
     data::VaultSession session(path_);
 
-    QVERIFY_THROWS_NO_EXCEPTION(session.unlock(TEST_MASTER_PASSWORD));
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
 
     QVERIFY(session.is_unlocked());
 
@@ -285,7 +297,7 @@ void VaultSessionTest::unlock_after_lock_test() {
 
     QVERIFY(!session.is_unlocked());
 
-    QVERIFY_THROWS_NO_EXCEPTION(session.unlock(TEST_MASTER_PASSWORD));
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
 
     QVERIFY(session.is_unlocked());
 }
@@ -300,7 +312,7 @@ void VaultSessionTest::vault_session_destruction_test() {
     {
         data::VaultSession session(path_);
 
-        QVERIFY_THROWS_NO_EXCEPTION(session.unlock(TEST_MASTER_PASSWORD));
+        QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
 
         QVERIFY(session.is_unlocked());
 
