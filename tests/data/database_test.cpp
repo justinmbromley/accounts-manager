@@ -6,6 +6,7 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUuid>
 
 #include <memory>
 #include <stdexcept>
@@ -409,7 +410,7 @@ void DatabaseTest::open_database_encrypted_file_test() {
 }
 
 void DatabaseTest::initialise_schema_closed_database_test() {
-    QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE");
+    QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString());
 
     // Database connection has not been opened.
     QVERIFY(!db.isOpen());

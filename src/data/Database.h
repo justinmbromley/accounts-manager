@@ -2,20 +2,26 @@
 
 #include <QSqlDatabase>
 #include <QString>
+#include <stdexcept>
 
 namespace data {
 
 inline constexpr auto DATABASE_FILENAME = "accounts.db";
 
+class DatabaseDecryptionError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
 /**
- * Opens an encrypted SQLite database connection using SQLCipher.
+ * @brief Opens an encrypted SQLite database connection using SQLCipher.
  *
  * @param path Path to the database file, or ":memory:".
  * @param master_password Master password used to derive the encryption key.
  * @return An open and unlocked database connection.
  * @throws std::invalid_argument If the master password is invalid.
- * @throws std::runtime_error If the connection cannot be opened,
- *         encryption cannot be configured, or decryption fails.
+ * @throws DatabaseDecryptionError If the database cannot be decrypted.
+ * @throws std::runtime_error If the connection or database configuration fails.
  */
 QSqlDatabase open_database(const QString& path, const QString& master_password);
 

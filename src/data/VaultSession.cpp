@@ -1,4 +1,9 @@
 #include "VaultSession.h"
+#include "Database.h"
+
+#include <QDebug>
+#include <QFile>
+#include <QScopeGuard>
 
 #include <stdexcept>
 
@@ -7,34 +12,114 @@ namespace data {
 VaultSession::VaultSession(const QString& path) :
     path_(path) {}
 
-VaultSession::~VaultSession() {
-    // TODO: Release database resources.
-}
+VaultSession::~VaultSession() { lock(); }
 
 std::expected<void, CreateVaultError> VaultSession::create(const QString& master_password) {
-    (void)master_password;
+    // Prevent overwriting an existing vault.
+    if (exists() || is_unlocked()) {
+        return std::unexpected(CreateVaultError::AlreadyExists);
+    }
 
-    return std::unexpected(CreateVaultError::DatabaseError);
+    // A vault must be backed by a persistent database file.
+    if (path_.isEmpty() || path_ == ":memory:") {
+        return std::unexpected(CreateVaultError::DatabaseError);
+    }
+
+    // Reserve a new file without overwriting an existing one.
+    QFile file(path_);
+
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        if (exists()) {
+            return std::unexpected(CreateVaultError::AlreadyExists);
+        }
+
+        return std::unexpected(CreateVaultError::DatabaseError);
+    }
+
+    file.close();
+
+    // Remove the incomplete vault if creation fails.
+    auto cleanup = qScopeGuard([this] {
+        lock();
+
+        if (!QFile::remove(path_)) {
+            qWarning() << "Failed to remove incomplete vault";
+        }
+    });
+
+    try {
+        // Open the encrypted database.
+        db_ = open_database(path_, master_password);
+
+        // Create the required database tables.
+        if (!initialise_schema(db_)) {
+            return std::unexpected(CreateVaultError::DatabaseError);
+        }
+
+    } catch (const std::invalid_argument&) {
+        return std::unexpected(CreateVaultError::InvalidPassword);
+
+    } catch (const std::runtime_error&) {
+        return std::unexpected(CreateVaultError::DatabaseError);
+    }
+
+    // Creation succeeded. Preserve the file and connection.
+    cleanup.dismiss();
+
+    return {};
 }
 
 std::expected<void, UnlockVaultError> VaultSession::unlock(const QString& master_password) {
-    (void)master_password;
+    // Prevent replacing an active connection.
+    if (is_unlocked()) {
+        return std::unexpected(UnlockVaultError::AlreadyUnlocked);
+    }
 
-    return std::unexpected(UnlockVaultError::DatabaseError);
+    // Unlocking must not intentionally create a new vault.
+    if (!exists()) {
+        return std::unexpected(UnlockVaultError::NotFound);
+    }
+
+    auto cleanup = qScopeGuard([this] { lock(); });
+
+    try {
+        // Open and verify the encrypted database.
+        db_ = open_database(path_, master_password);
+
+        // Verify that the database contains the vault schema.
+        const auto tables = db_.tables();
+
+        if (!tables.contains("accounts") || !tables.contains("credentials")) {
+            return std::unexpected(UnlockVaultError::DatabaseError);
+        }
+
+    } catch (const std::invalid_argument&) {
+        return std::unexpected(UnlockVaultError::InvalidPassword);
+
+    } catch (const DatabaseDecryptionError&) {
+        return std::unexpected(UnlockVaultError::DecryptionFailed);
+
+    } catch (const std::runtime_error&) {
+        return std::unexpected(UnlockVaultError::DatabaseError);
+    }
+
+    // Unlock succeeded. Preserve the open connection.
+    cleanup.dismiss();
+
+    return {};
 }
 
 void VaultSession::lock() {
-    // TODO: Close the database connection.
+    // Locking an already locked vault has no effect.
+    if (!db_.isValid()) {
+        return;
+    }
+
+    close_database(db_);
 }
 
-bool VaultSession::exists() const {
-    // TODO: Check whether the vault file exists.
-    return false;
-}
+bool VaultSession::exists() const { return QFile::exists(path_); }
 
-bool VaultSession::is_unlocked() const {
-    // TODO: Check whether the database is open.
-    return false;
-}
+bool VaultSession::is_unlocked() const { return db_.isOpen(); }
 
 } // namespace data

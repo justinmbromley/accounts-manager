@@ -5,8 +5,7 @@ namespace data {
 enum class CreateVaultError {
     AlreadyExists,
     InvalidPassword,
-    DatabaseError,
-    SchemaInitialisationFailed
+    DatabaseError
 };
 
 enum class UnlockVaultError {

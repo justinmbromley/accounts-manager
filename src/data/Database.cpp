@@ -3,6 +3,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QUuid>
 #include <QVariant>
 
 #include <stdexcept>
@@ -22,7 +23,7 @@ QSqlDatabase open_database(const QString& path, const QString& master_password) 
         throw std::invalid_argument("Unsupported master password format");
     }
 
-    QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE");
+    QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString());
 
     try {
         db.setDatabaseName(path);
@@ -50,9 +51,8 @@ QSqlDatabase open_database(const QString& path, const QString& master_password) 
             throw std::runtime_error("Failed to configure encryption key");
         }
 
-        // Verify that the database can be decrypted.
         if (!query.exec("SELECT COUNT(*) FROM sqlite_master") || !query.next()) {
-            throw std::runtime_error("Incorrect master password or invalid database");
+            throw DatabaseDecryptionError("Incorrect master password or invalid database");
         }
 
         query.finish();
