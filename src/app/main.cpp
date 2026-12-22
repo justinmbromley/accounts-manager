@@ -1,7 +1,5 @@
-#include "AccountService.h"
+#include "ApplicationController.h"
 #include "Database.h"
-#include "MainWindow.h"
-#include "SqliteAccountRepository.h"
 
 #include <QApplication>
 #include <QDebug>
@@ -13,18 +11,12 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
 
     try {
-        auto db = data::open_database(data::DATABASE_FILENAME, QStringLiteral("test-master-password"));
+        app::ApplicationController controller{data::DATABASE_FILENAME};
 
-        if (!data::initialise_schema(db)) {
-            qCritical() << "Failed to initialise database schema.";
-            return EXIT_FAILURE;
+        // Request access to the vault and initialise the application.
+        if (!controller.start()) {
+            return EXIT_SUCCESS;
         }
-
-        data::SqliteAccountRepository repository{db};
-        core::AccountService service{repository};
-
-        ui::MainWindow window{service};
-        window.show();
 
         return app.exec();
 

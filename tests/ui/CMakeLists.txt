@@ -73,3 +73,7 @@ add_ui_test(test_account_dialog
 add_ui_test(test_create_vault_dialog
     dialogs/create_vault_dialog_test.cpp
 )
+
+add_ui_test(test_unlock_vault_dialog
+    dialogs/unlock_vault_dialog_test.cpp
+)
