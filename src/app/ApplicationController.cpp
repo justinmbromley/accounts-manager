@@ -4,6 +4,7 @@
 #include "CreateVaultDialog.h"
 #include "MainWindow.h"
 #include "SqliteAccountRepository.h"
+#include "UnlockVaultDialog.h"
 #include "VaultErrors.h"
 
 #include <QDialog>
@@ -70,12 +71,44 @@ bool ApplicationController::create_vault() {
 }
 
 bool ApplicationController::unlock_vault() {
-    // TODO: Display the vault unlock dialog.
+    // Construct the dialog for collecting the master password.
+    ui::UnlockVaultDialog dialog;
 
-    // TODO: Attempt to unlock the existing vault.
+    // Allow the user to retry after an unsuccessful unlock attempt.
+    while (dialog.exec() == QDialog::Accepted) {
+        // Attempt to unlock the existing encrypted vault.
+        const auto result = vault_.unlock(dialog.master_password());
 
-    // TODO: Handle authentication errors and cancellation.
+        // Continue application startup after successful authentication.
+        if (result) {
+            return true;
+        }
 
+        // Display the appropriate vault unlock error.
+        switch (result.error()) {
+        case data::UnlockVaultError::AlreadyUnlocked:
+            dialog.show_error("The vault is already unlocked.");
+            break;
+
+        case data::UnlockVaultError::NotFound:
+            dialog.show_error("The vault could not be found.");
+            break;
+
+        case data::UnlockVaultError::InvalidPassword:
+            dialog.show_error("The master password does not meet the requirements.");
+            break;
+
+        case data::UnlockVaultError::DecryptionFailed:
+            dialog.show_error("Incorrect master password or invalid vault.");
+            break;
+
+        case data::UnlockVaultError::DatabaseError:
+            dialog.show_error("Unable to open the vault.");
+            break;
+        }
+    }
+
+    // Stop application startup if the user cancels authentication.
     return false;
 }
 

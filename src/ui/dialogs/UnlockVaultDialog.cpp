@@ -6,6 +6,7 @@
 
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QPushButton>
 
@@ -20,6 +21,10 @@ UnlockVaultDialog::UnlockVaultDialog(QWidget* parent) :
 
     // Initialise the widgets defined in UnlockVaultDialog.ui.
     ui_->setupUi(this);
+
+    // Keep the dialog sized to its contents.
+    setFixedWidth(500);
+    layout()->setSizeConstraint(QLayout::SetFixedSize);
 
     // Hide validation and authentication feedback.
     ui_->passwordErrorLabel->hide();

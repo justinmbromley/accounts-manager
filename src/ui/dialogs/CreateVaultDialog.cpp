@@ -6,6 +6,7 @@
 
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QPushButton>
 
@@ -20,6 +21,10 @@ CreateVaultDialog::CreateVaultDialog(QWidget* parent) :
 
     // Initialise the widgets defined in CreateVaultDialog.ui.
     ui_->setupUi(this);
+
+    // Keep the dialog sized to its contents.
+    setFixedWidth(500);
+    layout()->setSizeConstraint(QLayout::SetFixedSize);
 
     // Hide validation feedback until submission is attempted.
     ui_->passwordErrorLabel->hide();
