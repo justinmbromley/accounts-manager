@@ -5,6 +5,8 @@ add_library(accounts_data
     InMemoryAccountRepository.h
     SqliteAccountRepository.cpp
     SqliteAccountRepository.h
+    VaultSession.cpp
+    VaultSession.h
 )
 
 target_link_libraries(accounts_data

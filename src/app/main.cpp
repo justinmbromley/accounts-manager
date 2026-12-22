@@ -1,30 +1,48 @@
-#include "AccountService.h"
+#include "ApplicationController.h"
 #include "Database.h"
-#include "MainWindow.h"
-#include "SqliteAccountRepository.h"
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
+#include <QStandardPaths>
 
 #include <cstdlib>
 #include <exception>
+#include <stdexcept>
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
 
-    try {
-        auto db = data::open_database(data::DATABASE_FILENAME, QStringLiteral("test-master-password"));
+    app.setApplicationName("accounts-manager");
 
-        if (!data::initialise_schema(db)) {
-            qCritical() << "Failed to initialise database schema.";
-            return EXIT_FAILURE;
+    try {
+        // Register the bundled Qt plugins, including SQLCipher.
+        const QString plugin_directory = QDir(QCoreApplication::applicationDirPath()).filePath("plugins");
+
+        QCoreApplication::addLibraryPath(plugin_directory);
+
+        // Determine the persistent application data directory.
+        const QString data_directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+
+        if (data_directory.isEmpty()) {
+            throw std::runtime_error("Unable to determine the application data directory.");
         }
 
-        data::SqliteAccountRepository repository{db};
-        core::AccountService service{repository};
+        // Ensure the application data directory exists.
+        if (!QDir().mkpath(data_directory)) {
+            throw std::runtime_error("Unable to create the application data directory.");
+        }
 
-        ui::MainWindow window{service};
-        window.show();
+        // Resolve the persistent vault database path.
+        const QString database_path = QDir(data_directory).filePath(data::DATABASE_FILENAME);
+
+        app::ApplicationController controller{database_path};
+
+        // Request access to the vault and initialise the application.
+        if (!controller.start()) {
+            return EXIT_SUCCESS;
+        }
 
         return app.exec();
 

@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QDragEnterEvent>
 #include <QMimeData>
+#include <QPoint>
 #include <QPointer>
 #include <QPushButton>
 #include <QWidget>

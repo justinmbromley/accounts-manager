@@ -28,6 +28,14 @@ add_library(accounts_ui STATIC
 
     widgets/SecretEdit.h
     widgets/SecretEdit.cpp
+
+    dialogs/CreateVaultDialog.h
+    dialogs/CreateVaultDialog.cpp
+    dialogs/CreateVaultDialog.ui
+
+    dialogs/UnlockVaultDialog.h
+    dialogs/UnlockVaultDialog.cpp
+    dialogs/UnlockVaultDialog.ui
 )
 
 set_target_properties(accounts_ui PROPERTIES
