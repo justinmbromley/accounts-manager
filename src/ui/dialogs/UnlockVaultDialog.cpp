@@ -21,64 +21,82 @@ UnlockVaultDialog::UnlockVaultDialog(QWidget* parent) :
     // Initialise the widgets defined in UnlockVaultDialog.ui.
     ui_->setupUi(this);
 
-    // TODO: Hide validation and authentication feedback.
+    // Hide validation and authentication feedback.
+    ui_->passwordErrorLabel->hide();
+    ui_->unlockErrorLabel->hide();
 
-    // TODO: Configure the confirmation and cancellation buttons.
+    // Configure the dialog confirmation and cancellation buttons.
+    auto* accept_button = ui_->buttonBox->button(QDialogButtonBox::Ok);
+    auto* cancel_button = ui_->buttonBox->button(QDialogButtonBox::Cancel);
 
-    // TODO: Establish the keyboard navigation order.
+    accept_button->setText("Unlock vault");
+    accept_button->setDefault(true);
 
-    // TODO: Connect password changes to validation feedback.
+    // Establish the keyboard navigation order.
+    QWidget::setTabOrder(ui_->passwordLineEdit, accept_button);
+    QWidget::setTabOrder(accept_button, cancel_button);
 
-    // TODO: Focus the master password input.
+    // Update previously displayed validation feedback.
+    connect(ui_->passwordLineEdit, &QLineEdit::textChanged, this, &UnlockVaultDialog::refresh_validation_errors);
+
+    // Begin with the master password input focused.
+    ui_->passwordLineEdit->setFocus();
 }
 
 UnlockVaultDialog::~UnlockVaultDialog() = default;
 
 // MASTER PASSWORD
-QString UnlockVaultDialog::master_password() const {
-    // TODO: Retrieve the entered master password.
-
-    return {};
-}
+QString UnlockVaultDialog::master_password() const { return ui_->passwordLineEdit->text(); }
 
 // ERROR FEEDBACK
 void UnlockVaultDialog::show_error(const QString& message) {
-    // TODO: Display the supplied authentication error.
-
-    Q_UNUSED(message);
+    ui_->unlockErrorLabel->setText(message);
+    ui_->unlockErrorLabel->setVisible(!message.isEmpty());
 }
 
 // DIALOG ACCEPTANCE
 void UnlockVaultDialog::accept() {
-    // TODO: Clear any previous authentication failure.
+    // Clear any previous vault unlock failure.
+    ui_->unlockErrorLabel->hide();
 
-    // TODO: Validate the supplied password.
+    // Validate the supplied password before acceptance.
+    if (auto* invalid_input = validate_inputs(true)) {
+        invalid_input->setFocus(Qt::OtherFocusReason);
+        return;
+    }
 
-    // TODO: Focus the password input if validation fails.
-
-    // TODO: Accept the dialog if validation succeeds.
+    QDialog::accept();
 }
 
 // INPUT VALIDATION
 QWidget* UnlockVaultDialog::validate_inputs(bool show_all_errors) {
-    // TODO: Retrieve the current password.
+    const QString password = ui_->passwordLineEdit->text();
 
-    // TODO: Validate the password using MasterPasswordValidator.
+    QString password_error;
 
-    // TODO: Update the validation feedback.
+    // Validate the master password.
+    if (password.isEmpty()) {
+        password_error = "Enter a master password.";
+    } else if (!core::is_valid_master_password(password)) {
+        password_error = "The master password does not meet the requirements.";
+    }
 
-    // TODO: Return the invalid input if validation fails.
+    // Update previously displayed errors or introduce new ones
+    // when explicitly requested.
+    if (show_all_errors || !ui_->passwordErrorLabel->isHidden()) {
+        ui_->passwordErrorLabel->setText(password_error);
+        ui_->passwordErrorLabel->setVisible(!password_error.isEmpty());
+    }
 
-    Q_UNUSED(show_all_errors);
-
-    return nullptr;
+    return password_error.isEmpty() ? nullptr : ui_->passwordLineEdit;
 }
 
 void UnlockVaultDialog::refresh_validation_errors() {
-    // TODO: Clear outdated authentication feedback.
+    // Clear outdated authentication feedback when the password changes.
+    ui_->unlockErrorLabel->hide();
 
-    // TODO: Refresh existing validation errors without
-    // introducing new ones.
+    // Refresh existing validation errors without introducing new ones.
+    validate_inputs(false);
 }
 
 } // namespace ui
