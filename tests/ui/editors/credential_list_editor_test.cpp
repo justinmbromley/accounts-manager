@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QDragEnterEvent>
 #include <QMimeData>
+#include <QPoint>
 #include <QPointer>
 #include <QPushButton>
 #include <QWidget>
@@ -373,7 +374,7 @@ void CredentialListEditorTest::external_drag_rejected_test() {
     // Even a matching MIME type must not permit an external drag.
     mime_data.setData(QStringLiteral("application/x-accounts-manager-credential-row"), QByteArray{"reorder"});
 
-    QDragEnterEvent event{QPointF{0, 0}, Qt::MoveAction, &mime_data, Qt::LeftButton, Qt::NoModifier};
+    QDragEnterEvent event{QPoint{0, 0}, Qt::MoveAction, &mime_data, Qt::LeftButton, Qt::NoModifier};
 
     QApplication::sendEvent(container, &event);
 
