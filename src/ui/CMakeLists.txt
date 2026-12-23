@@ -1,16 +1,33 @@
 # Creates the UI library
 add_library(accounts_ui STATIC
-    windows/MainWindow.cpp
+    # WINDOWS
     windows/MainWindow.h
+    windows/MainWindow.cpp
     windows/MainWindow.ui
 
-    model/AccountListModel.cpp
-    model/AccountListModel.h
+    # PAGES
+    pages/AccountsPage.h
+    pages/AccountsPage.cpp
+    pages/AccountsPage.ui
 
-    dialogs/AccountDialog.cpp
+    # MODELS
+    model/AccountListModel.h
+    model/AccountListModel.cpp
+
+    # DIALOGS
     dialogs/AccountDialog.h
+    dialogs/AccountDialog.cpp
     dialogs/AccountDialog.ui
 
+    dialogs/CreateVaultDialog.h
+    dialogs/CreateVaultDialog.cpp
+    dialogs/CreateVaultDialog.ui
+
+    dialogs/UnlockVaultDialog.h
+    dialogs/UnlockVaultDialog.cpp
+    dialogs/UnlockVaultDialog.ui
+
+    # WIDGETS
     widgets/AccountEditor.h
     widgets/AccountEditor.cpp
     widgets/AccountEditor.ui
@@ -28,16 +45,9 @@ add_library(accounts_ui STATIC
 
     widgets/SecretEdit.h
     widgets/SecretEdit.cpp
-
-    dialogs/CreateVaultDialog.h
-    dialogs/CreateVaultDialog.cpp
-    dialogs/CreateVaultDialog.ui
-
-    dialogs/UnlockVaultDialog.h
-    dialogs/UnlockVaultDialog.cpp
-    dialogs/UnlockVaultDialog.ui
 )
 
+# Enables Qt code generation
 set_target_properties(accounts_ui PROPERTIES
     AUTOMOC ON
     AUTOUIC ON
@@ -48,8 +58,9 @@ target_include_directories(accounts_ui
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/dialogs
         ${CMAKE_CURRENT_SOURCE_DIR}/model
-        ${CMAKE_CURRENT_SOURCE_DIR}/windows
+        ${CMAKE_CURRENT_SOURCE_DIR}/pages
         ${CMAKE_CURRENT_SOURCE_DIR}/widgets
+        ${CMAKE_CURRENT_SOURCE_DIR}/windows
 )
 
 # UI dependencies
