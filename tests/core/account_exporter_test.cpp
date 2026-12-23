@@ -205,12 +205,22 @@ void AccountExporterTest::internal_ids_omitted_json_test() {
     const auto result = core::export_accounts_to_json(accounts);
     const auto document = QJsonDocument::fromJson(result);
 
-    const auto account = document.object().value("accounts").toArray().at(0).toObject();
+    QVERIFY(document.isObject());
+
+    const auto exported_accounts = document.object().value("accounts").toArray();
+
+    QCOMPARE(exported_accounts.size(), 1);
+
+    const auto account = exported_accounts.at(0).toObject();
 
     QVERIFY(!account.contains("id"));
     QVERIFY(!account.contains("account_id"));
 
-    const auto credential = account.value("credentials").toArray().at(0).toObject();
+    const auto exported_credentials = account.value("credentials").toArray();
+
+    QCOMPARE(exported_credentials.size(), 1);
+
+    const auto credential = exported_credentials.at(0).toObject();
 
     QVERIFY(!credential.contains("id"));
     QVERIFY(!credential.contains("credential_id"));
