@@ -19,354 +19,158 @@
         <property name="windowTitle">
             <string>Accounts Manager</string>
         </property>
+        <!-- CENTRAL WIDGET -->
         <widget class="QWidget" name="centralwidget">
-            <layout class="QHBoxLayout" name="horizontalLayout_2">
+            <layout class="QVBoxLayout" name="applicationLayout">
+                <property name="spacing">
+                    <number>0</number>
+                </property>
+                <property name="leftMargin">
+                    <number>0</number>
+                </property>
+                <property name="topMargin">
+                    <number>0</number>
+                </property>
+                <property name="rightMargin">
+                    <number>0</number>
+                </property>
+                <property name="bottomMargin">
+                    <number>0</number>
+                </property>
                 <item>
-                    <widget class="QSplitter" name="mainSplitter">
-                        <property name="orientation">
-                            <enum>Qt::Orientation::Horizontal</enum>
-                        </property>
-                        <widget class="QFrame" name="accountListPanel">
-                            <property name="frameShape">
-                                <enum>QFrame::Shape::StyledPanel</enum>
-                            </property>
-                            <property name="frameShadow">
-                                <enum>QFrame::Shadow::Plain</enum>
-                            </property>
-                            <layout class="QVBoxLayout" name="verticalLayout" stretch="0,0,1">
-                                <property name="spacing">
-                                    <number>8</number>
-                                </property>
-                                <property name="leftMargin">
-                                    <number>10</number>
-                                </property>
-                                <property name="topMargin">
-                                    <number>10</number>
-                                </property>
-                                <property name="rightMargin">
-                                    <number>10</number>
-                                </property>
-                                <property name="bottomMargin">
-                                    <number>10</number>
-                                </property>
-                                <item>
-                                    <widget class="QLineEdit" name="searchLineEdit">
-                                        <property name="sizePolicy">
-                                            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-                                                <horstretch>0</horstretch>
-                                                <verstretch>0</verstretch>
-                                            </sizepolicy>
-                                        </property>
-                                        <property name="minimumSize">
-                                            <size>
-                                                <width>0</width>
-                                                <height>34</height>
-                                            </size>
-                                        </property>
-                                        <property name="placeholderText">
-                                            <string>Search accounts...</string>
-                                        </property>
-                                        <property name="clearButtonEnabled">
-                                            <bool>true</bool>
-                                        </property>
-                                    </widget>
-                                </item>
-                                <item>
-                                    <widget class="QPushButton" name="addAccountButton">
-                                        <property name="minimumSize">
-                                            <size>
-                                                <width>0</width>
-                                                <height>34</height>
-                                            </size>
-                                        </property>
-                                        <property name="text">
-                                            <string>+ Add account</string>
-                                        </property>
-                                    </widget>
-                                </item>
-                                <item>
-                                    <widget class="QListView" name="accountListView">
-                                        <property name="sizePolicy">
-                                            <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-                                                <horstretch>0</horstretch>
-                                                <verstretch>0</verstretch>
-                                            </sizepolicy>
-                                        </property>
-                                    </widget>
-                                </item>
-                            </layout>
-                        </widget>
-                        <widget class="QFrame" name="accountDetailsPanel">
-                            <property name="frameShape">
-                                <enum>QFrame::Shape::StyledPanel</enum>
-                            </property>
-                            <property name="frameShadow">
-                                <enum>QFrame::Shadow::Plain</enum>
-                            </property>
-                            <layout class="QVBoxLayout" name="accountDetailsLayout">
-                                <property name="leftMargin">
-                                    <number>0</number>
-                                </property>
-                                <property name="topMargin">
-                                    <number>0</number>
-                                </property>
-                                <property name="rightMargin">
-                                    <number>0</number>
-                                </property>
-                                <property name="bottomMargin">
-                                    <number>0</number>
-                                </property>
-                                <item>
-                                    <widget class="QStackedWidget" name="accountDetailsStack">
-                                        <property name="currentIndex">
-                                            <number>0</number>
-                                        </property>
-                                        <widget class="QWidget" name="viewPage">
-                                            <layout class="QVBoxLayout" name="verticalLayout_2" stretch="0,0,0,1,0,0">
-                                                <property name="spacing">
-                                                    <number>12</number>
-                                                </property>
-                                                <property name="leftMargin">
-                                                    <number>16</number>
-                                                </property>
-                                                <property name="topMargin">
-                                                    <number>16</number>
-                                                </property>
-                                                <property name="rightMargin">
-                                                    <number>16</number>
-                                                </property>
-                                                <property name="bottomMargin">
-                                                    <number>16</number>
-                                                </property>
-                                                <item>
-                                                    <layout class="QHBoxLayout" name="accountHeaderLayout" stretch="1,0">
-                                                        <property name="spacing">
-                                                            <number>12</number>
-                                                        </property>
-                                                        <item>
-                                                            <widget class="QLabel" name="accountNameLabel">
-                                                            <property name="font">
-                                                            <font>
-                                                            <pointsize>16</pointsize>
-                                                            <bold>true</bold>
-                                                            </font>
-                                                            </property>
-                                                            <property name="text">
-                                                            <string>No account selected</string>
-                                                            </property>
-                                                            <property name="textFormat">
-                                                            <enum>Qt::TextFormat::PlainText</enum>
-                                                            </property>
-                                                            <property name="alignment">
-                                                            <set>Qt::AlignmentFlag::AlignLeading|Qt::AlignmentFlag::AlignVCenter</set>
-                                                            </property>
-                                                            <property name="wordWrap">
-                                                            <bool>true</bool>
-                                                            </property>
-                                                            </widget>
-                                                        </item>
-                                                        <item>
-                                                            <widget class="QPushButton" name="editAccountButton">
-                                                            <property name="enabled">
-                                                            <bool>false</bool>
-                                                            </property>
-                                                            <property name="sizePolicy">
-                                                            <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
-                                                            <horstretch>0</horstretch>
-                                                            <verstretch>0</verstretch>
-                                                            </sizepolicy>
-                                                            </property>
-                                                            <property name="minimumSize">
-                                                            <size>
-                                                            <width>80</width>
-                                                            <height>34</height>
-                                                            </size>
-                                                            </property>
-                                                            <property name="text">
-                                                            <string>Edit</string>
-                                                            </property>
-                                                            </widget>
-                                                        </item>
-                                                    </layout>
-                                                </item>
-                                                <item>
-                                                    <layout class="QHBoxLayout" name="credentialsHeaderLayout" stretch="1,0">
-                                                        <item>
-                                                            <widget class="QLabel" name="credentialsHeadingLabel">
-                                                            <property name="text">
-                                                            <string>Account credentials</string>
-                                                            </property>
-                                                            </widget>
-                                                        </item>
-                                                        <item>
-                                                            <widget class="QPushButton" name="toggleSecretsButton">
-                                                            <property name="enabled">
-                                                            <bool>false</bool>
-                                                            </property>
-                                                            <property name="text">
-                                                            <string>Show all</string>
-                                                            </property>
-                                                            <property name="flat">
-                                                            <bool>true</bool>
-                                                            </property>
-                                                            </widget>
-                                                        </item>
-                                                    </layout>
-                                                </item>
-                                                <item>
-                                                    <widget class="Line" name="accountHeaderSeparator">
-                                                        <property name="orientation">
-                                                            <enum>Qt::Orientation::Horizontal</enum>
-                                                        </property>
-                                                    </widget>
-                                                </item>
-                                                <item>
-                                                    <widget class="QScrollArea" name="credentialsScrollArea">
-                                                        <property name="frameShape">
-                                                            <enum>QFrame::Shape::NoFrame</enum>
-                                                        </property>
-                                                        <property name="widgetResizable">
-                                                            <bool>true</bool>
-                                                        </property>
-                                                        <widget class="QWidget" name="scrollAreaWidgetContents"/>
-                                                    </widget>
-                                                </item>
-                                                <item>
-                                                    <widget class="Line" name="accountFooterSeparator">
-                                                        <property name="orientation">
-                                                            <enum>Qt::Orientation::Horizontal</enum>
-                                                        </property>
-                                                    </widget>
-                                                </item>
-                                                <item>
-                                                    <layout class="QHBoxLayout" name="accountFooterLayout">
-                                                        <property name="spacing">
-                                                            <number>12</number>
-                                                        </property>
-                                                        <item>
-                                                            <widget class="QLabel" name="credentialCountLabel">
-                                                            <property name="text">
-                                                            <string/>
-                                                            </property>
-                                                            </widget>
-                                                        </item>
-                                                        <item>
-                                                            <spacer name="accountFooterSpacer">
-                                                            <property name="orientation">
-                                                            <enum>Qt::Orientation::Horizontal</enum>
-                                                            </property>
-                                                            <property name="sizeHint" stdset="0">
-                                                            <size>
-                                                            <width>40</width>
-                                                            <height>20</height>
-                                                            </size>
-                                                            </property>
-                                                            </spacer>
-                                                        </item>
-                                                        <item>
-                                                            <widget class="QPushButton" name="deleteAccountButton">
-                                                            <property name="enabled">
-                                                            <bool>false</bool>
-                                                            </property>
-                                                            <property name="minimumSize">
-                                                            <size>
-                                                            <width>0</width>
-                                                            <height>34</height>
-                                                            </size>
-                                                            </property>
-                                                            <property name="text">
-                                                            <string>Delete account</string>
-                                                            </property>
-                                                            </widget>
-                                                        </item>
-                                                    </layout>
-                                                </item>
-                                            </layout>
-                                        </widget>
-                                        <widget class="QWidget" name="editPage">
-                                            <layout class="QVBoxLayout" name="editPageLayout" stretch="1,0">
-                                                <property name="spacing">
-                                                    <number>12</number>
-                                                </property>
-                                                <property name="leftMargin">
-                                                    <number>16</number>
-                                                </property>
-                                                <property name="topMargin">
-                                                    <number>16</number>
-                                                </property>
-                                                <property name="rightMargin">
-                                                    <number>16</number>
-                                                </property>
-                                                <property name="bottomMargin">
-                                                    <number>16</number>
-                                                </property>
-                                                <item>
-                                                    <widget class="ui::AccountEditor" name="accountEditor"/>
-                                                </item>
-                                                <item>
-                                                    <layout class="QHBoxLayout" name="editActionsLayout">
-                                                        <item>
-                                                            <spacer name="editActionsSpacer">
-                                                            <property name="orientation">
-                                                            <enum>Qt::Horizontal</enum>
-                                                            </property>
-                                                            <property name="sizeHint" stdset="0">
-                                                            <size>
-                                                            <width>40</width>
-                                                            <height>20</height>
-                                                            </size>
-                                                            </property>
-                                                            </spacer>
-                                                        </item>
-                                                        <item>
-                                                            <widget class="QPushButton" name="cancelEditButton">
-                                                            <property name="text">
-                                                            <string>Cancel</string>
-                                                            </property>
-                                                            <property name="minimumSize">
-                                                            <size>
-                                                            <width>80</width>
-                                                            <height>34</height>
-                                                            </size>
-                                                            </property>
-                                                            </widget>
-                                                        </item>
-                                                        <item>
-                                                            <widget class="QPushButton" name="saveAccountButton">
-                                                            <property name="text">
-                                                            <string>Save</string>
-                                                            </property>
-                                                            <property name="minimumSize">
-                                                            <size>
-                                                            <width>80</width>
-                                                            <height>34</height>
-                                                            </size>
-                                                            </property>
-                                                            </widget>
-                                                        </item>
-                                                    </layout>
-                                                </item>
-                                            </layout>
-                                        </widget>
-                                    </widget>
-                                </item>
-                            </layout>
-                        </widget>
-                    </widget>
+                    <widget class="QStackedWidget" name="applicationStack"/>
                 </item>
             </layout>
         </widget>
-        <widget class="QMenuBar" name="menubar"/>
+        <!-- MENU BAR -->
+        <widget class="QMenuBar" name="menubar">
+            <!-- FILE MENU -->
+            <widget class="QMenu" name="menuFile">
+                <property name="title">
+                    <string>File</string>
+                </property>
+                <addaction name="actionImport"/>
+                <addaction name="actionExport"/>
+                <addaction name="separator"/>
+                <addaction name="actionExit"/>
+            </widget>
+            <!-- VAULT MENU -->
+            <widget class="QMenu" name="menuVault">
+                <property name="title">
+                    <string>Vault</string>
+                </property>
+                <addaction name="actionLockVault"/>
+                <addaction name="actionChangeMasterPassword"/>
+                <addaction name="separator"/>
+                <addaction name="actionBackupVault"/>
+                <addaction name="actionRestoreVault"/>
+            </widget>
+            <!-- HELP MENU -->
+            <widget class="QMenu" name="menuHelp">
+                <property name="title">
+                    <string>Help</string>
+                </property>
+                <addaction name="actionAbout"/>
+            </widget>
+            <addaction name="menuFile"/>
+            <addaction name="menuVault"/>
+            <addaction name="menuHelp"/>
+        </widget>
+        <!-- STATUS BAR -->
         <widget class="QStatusBar" name="statusbar"/>
+        <!-- FILE ACTIONS -->
+        <action name="actionImport">
+            <property name="enabled">
+                <bool>false</bool>
+            </property>
+            <property name="text">
+                <string>Import...</string>
+            </property>
+            <property name="statusTip">
+                <string>Import accounts and credentials from a file</string>
+            </property>
+        </action>
+        <action name="actionExport">
+            <property name="enabled">
+                <bool>false</bool>
+            </property>
+            <property name="text">
+                <string>Export...</string>
+            </property>
+            <property name="statusTip">
+                <string>Export accounts and credentials to a file</string>
+            </property>
+        </action>
+        <action name="actionExit">
+            <property name="text">
+                <string>Exit</string>
+            </property>
+            <property name="shortcut">
+                <string>Ctrl+Q</string>
+            </property>
+            <property name="statusTip">
+                <string>Exit Accounts Manager</string>
+            </property>
+        </action>
+        <!-- VAULT ACTIONS -->
+        <action name="actionLockVault">
+            <property name="enabled">
+                <bool>false</bool>
+            </property>
+            <property name="text">
+                <string>Lock vault</string>
+            </property>
+            <property name="shortcut">
+                <string>Ctrl+L</string>
+            </property>
+            <property name="statusTip">
+                <string>Lock the current vault</string>
+            </property>
+        </action>
+        <action name="actionChangeMasterPassword">
+            <property name="enabled">
+                <bool>false</bool>
+            </property>
+            <property name="text">
+                <string>Change master password...</string>
+            </property>
+            <property name="statusTip">
+                <string>Change the master password protecting the vault</string>
+            </property>
+        </action>
+        <action name="actionBackupVault">
+            <property name="enabled">
+                <bool>false</bool>
+            </property>
+            <property name="text">
+                <string>Backup vault...</string>
+            </property>
+            <property name="statusTip">
+                <string>Create an encrypted backup of the vault</string>
+            </property>
+        </action>
+        <action name="actionRestoreVault">
+            <property name="enabled">
+                <bool>false</bool>
+            </property>
+            <property name="text">
+                <string>Restore vault...</string>
+            </property>
+            <property name="statusTip">
+                <string>Restore a vault from an encrypted backup</string>
+            </property>
+        </action>
+        <!-- HELP ACTIONS -->
+        <action name="actionAbout">
+            <property name="text">
+                <string>About</string>
+            </property>
+            <property name="statusTip">
+                <string>Display information about Accounts Manager</string>
+            </property>
+        </action>
     </widget>
-    <customwidgets>
-        <customwidget>
-            <class>ui::AccountEditor</class>
-            <extends>QWidget</extends>
-            <header>AccountEditor.h</header>
-            <container>1</container>
-        </customwidget>
-    </customwidgets>
+    <!-- CUSTOM WIDGETS -->
     <resources/>
     <connections/>
 </ui>
