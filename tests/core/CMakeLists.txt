@@ -100,3 +100,19 @@ add_test(
     NAME test_master_password_validator
     COMMAND test_master_password_validator
 )
+
+# Account Exporter
+qt_add_executable(test_account_exporter
+    account_exporter_test.cpp
+)
+
+target_link_libraries(test_account_exporter
+    PRIVATE
+        Qt6::Test
+        accounts_core
+)
+
+add_test(
+    NAME test_account_exporter
+    COMMAND test_account_exporter
+)
