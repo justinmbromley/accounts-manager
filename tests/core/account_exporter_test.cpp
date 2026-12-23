@@ -26,6 +26,25 @@ private slots:
     void timestamps_json_test();
     void special_characters_json_test();
     void internal_ids_omitted_json_test();
+
+    // CSV EXPORT
+    void empty_accounts_csv_test();
+    void single_account_csv_test();
+    void multiple_accounts_csv_test();
+    void account_without_credentials_csv_test();
+    void missing_credentials_csv_test();
+    void credential_order_csv_test();
+
+    // CSV ESCAPING
+    void comma_escaping_csv_test();
+    void quote_escaping_csv_test();
+    void newline_escaping_csv_test();
+    void unicode_csv_test();
+
+    // CSV ERRORS
+    void unsupported_credential_type_csv_test();
+    void duplicate_credential_type_csv_test();
+    void invalid_credential_value_csv_test();
 };
 
 // JSON EXPORT
@@ -224,6 +243,176 @@ void AccountExporterTest::internal_ids_omitted_json_test() {
 
     QVERIFY(!credential.contains("id"));
     QVERIFY(!credential.contains("credential_id"));
+}
+
+// CSV EXPORT
+void AccountExporterTest::empty_accounts_csv_test() {
+    const std::vector<core::Account> accounts;
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(result.value(), QByteArray{"name,username,email,password\r\n"});
+}
+
+void AccountExporterTest::single_account_csv_test() {
+    const std::vector<core::Credential> credentials{
+        core::Credential{core::CredentialType::Username, QString{"example"}},
+        core::Credential{core::CredentialType::Email, QString{"example@example.com"}},
+        core::Credential{core::CredentialType::Password, QString{"example-password"}}};
+
+    const std::vector<core::Account> accounts{core::Account{"GitHub", credentials}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(result.value(), QByteArray{"name,username,email,password\r\n"
+                                        "GitHub,example,example@example.com,example-password\r\n"});
+}
+
+void AccountExporterTest::multiple_accounts_csv_test() {
+    const std::vector<core::Account> accounts{core::Account{"GitHub"}, core::Account{"Steam"},
+                                              core::Account{"Netflix"}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(result.value(), QByteArray{"name,username,email,password\r\n"
+                                        "GitHub,,,\r\n"
+                                        "Steam,,,\r\n"
+                                        "Netflix,,,\r\n"});
+}
+
+void AccountExporterTest::account_without_credentials_csv_test() {
+    const std::vector<core::Account> accounts{core::Account{"GitHub"}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(result.value(), QByteArray{"name,username,email,password\r\n"
+                                        "GitHub,,,\r\n"});
+}
+
+void AccountExporterTest::missing_credentials_csv_test() {
+    const std::vector<core::Account> accounts{
+        core::Account{"GitHub", {core::Credential{core::CredentialType::Email, QString{"example@example.com"}}}}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(result.value(), QByteArray{"name,username,email,password\r\n"
+                                        "GitHub,,example@example.com,\r\n"});
+}
+
+void AccountExporterTest::credential_order_csv_test() {
+    const std::vector<core::Credential> credentials{
+        core::Credential{core::CredentialType::Password, QString{"example-password"}},
+        core::Credential{core::CredentialType::Email, QString{"example@example.com"}},
+        core::Credential{core::CredentialType::Username, QString{"example"}}};
+
+    const std::vector<core::Account> accounts{core::Account{"GitHub", credentials}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(result.value(), QByteArray{"name,username,email,password\r\n"
+                                        "GitHub,example,example@example.com,example-password\r\n"});
+}
+
+// CSV ESCAPING
+void AccountExporterTest::comma_escaping_csv_test() {
+    const std::vector<core::Account> accounts{
+        core::Account{"Example, Account", {core::Credential{core::CredentialType::Password, QString{"hello,world"}}}}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(result.value(), QByteArray{"name,username,email,password\r\n"
+                                        "\"Example, Account\",,,\"hello,world\"\r\n"});
+}
+
+void AccountExporterTest::quote_escaping_csv_test() {
+    const std::vector<core::Account> accounts{
+        core::Account{"Example", {core::Credential{core::CredentialType::Password, QString{"hello\"world"}}}}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(result.value(), QByteArray{"name,username,email,password\r\n"
+                                        "Example,,,\"hello\"\"world\"\r\n"});
+}
+
+void AccountExporterTest::newline_escaping_csv_test() {
+    const std::vector<core::Account> accounts{
+        core::Account{"Example", {core::Credential{core::CredentialType::Password, QString{"hello\nworld"}}}}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(result.value(), QByteArray{"name,username,email,password\r\n"
+                                        "Example,,,\"hello\nworld\"\r\n"});
+}
+
+void AccountExporterTest::unicode_csv_test() {
+    const QString name = QString::fromUtf8("日本語");
+    const QString password = QString::fromUtf8("秘密🔒");
+
+    const std::vector<core::Account> accounts{
+        core::Account{name, {core::Credential{core::CredentialType::Password, password}}}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(result.has_value());
+
+    const QByteArray expected =
+        QByteArray{"name,username,email,password\r\n"} + name.toUtf8() + ",,," + password.toUtf8() + "\r\n";
+
+    QCOMPARE(result.value(), expected);
+}
+
+// CSV ERRORS
+void AccountExporterTest::unsupported_credential_type_csv_test() {
+    const std::vector<core::Account> accounts{core::Account{
+        "GitHub", {core::Credential{core::CredentialType::SecretQA, core::SecretQA{"First pet?", "Example"}}}}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(!result.has_value());
+
+    QCOMPARE(result.error(), core::CsvExportError::UnsupportedCredentialType);
+}
+
+void AccountExporterTest::duplicate_credential_type_csv_test() {
+    const std::vector<core::Account> accounts{
+        core::Account{"GitHub",
+                      {core::Credential{core::CredentialType::Password, QString{"password-one"}},
+                       core::Credential{core::CredentialType::Password, QString{"password-two"}}}}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(!result.has_value());
+
+    QCOMPARE(result.error(), core::CsvExportError::DuplicateCredentialType);
+}
+
+void AccountExporterTest::invalid_credential_value_csv_test() {
+    const std::vector<core::Account> accounts{core::Account{
+        "GitHub", {core::Credential{core::CredentialType::Password, core::SecretQA{"Question", "Answer"}}}}};
+
+    const auto result = core::export_accounts_to_csv(accounts);
+
+    QVERIFY(!result.has_value());
+
+    QCOMPARE(result.error(), core::CsvExportError::InvalidCredentialValue);
 }
 
 QTEST_APPLESS_MAIN(AccountExporterTest)

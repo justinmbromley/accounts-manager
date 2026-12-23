@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 
+#include <expected>
 #include <stdexcept>
 #include <variant>
 
@@ -95,6 +96,13 @@ QByteArray export_accounts_to_json(std::span<const Account> accounts) {
     const QJsonObject root{{"format", "accounts-manager"}, {"version", 1}, {"accounts", exported_accounts}};
 
     return QJsonDocument{root}.toJson(QJsonDocument::Indented);
+}
+
+// CSV EXPORT
+std::expected<QByteArray, CsvExportError> export_accounts_to_csv([[maybe_unused]] std::span<const Account> accounts) {
+
+    // TODO: Implement CSV serialisation.
+    return QByteArray{};
 }
 
 } // namespace core
