@@ -21,7 +21,7 @@
         </property>
         <!-- CENTRAL WIDGET -->
         <widget class="QWidget" name="centralwidget">
-            <layout class="QVBoxLayout" name="applicationLayout">
+            <layout class="QVBoxLayout" name="applicationLayout" stretch="0,0,0,0,1">
                 <property name="spacing">
                     <number>0</number>
                 </property>
@@ -37,70 +37,299 @@
                 <property name="bottomMargin">
                     <number>0</number>
                 </property>
+                <!-- APPLICATION HEADER -->
+                <item>
+                    <widget class="QWidget" name="headerWidget">
+                        <layout class="QHBoxLayout" name="headerLayout">
+                            <property name="spacing">
+                                <number>12</number>
+                            </property>
+                            <property name="leftMargin">
+                                <number>16</number>
+                            </property>
+                            <property name="topMargin">
+                                <number>12</number>
+                            </property>
+                            <property name="rightMargin">
+                                <number>16</number>
+                            </property>
+                            <property name="bottomMargin">
+                                <number>12</number>
+                            </property>
+                            <item>
+                                <widget class="QLabel" name="applicationNameLabel">
+                                    <property name="font">
+                                        <font>
+                                            <pointsize>18</pointsize>
+                                            <bold>true</bold>
+                                        </font>
+                                    </property>
+                                    <property name="text">
+                                        <string>Accounts Manager</string>
+                                    </property>
+                                </widget>
+                            </item>
+                            <item>
+                                <spacer name="headerSpacer">
+                                    <property name="orientation">
+                                        <enum>Qt::Orientation::Horizontal</enum>
+                                    </property>
+                                    <property name="sizeHint" stdset="0">
+                                        <size>
+                                            <width>40</width>
+                                            <height>20</height>
+                                        </size>
+                                    </property>
+                                </spacer>
+                            </item>
+                            <item>
+                                <widget class="QToolButton" name="aboutButton">
+                                    <property name="text">
+                                        <string>About</string>
+                                    </property>
+                                    <property name="toolButtonStyle">
+                                        <enum>Qt::ToolButtonStyle::ToolButtonTextOnly</enum>
+                                    </property>
+                                </widget>
+                            </item>
+                            <item>
+                                <widget class="QPushButton" name="lockVaultButton">
+                                    <property name="enabled">
+                                        <bool>false</bool>
+                                    </property>
+                                    <property name="minimumSize">
+                                        <size>
+                                            <width>0</width>
+                                            <height>34</height>
+                                        </size>
+                                    </property>
+                                    <property name="text">
+                                        <string>Lock vault</string>
+                                    </property>
+                                    <property name="toolTip">
+                                        <string>Lock the current vault</string>
+                                    </property>
+                                </widget>
+                            </item>
+                        </layout>
+                    </widget>
+                </item>
+                <!-- HEADER SEPARATOR -->
+                <item>
+                    <widget class="Line" name="headerSeparator">
+                        <property name="orientation">
+                            <enum>Qt::Orientation::Horizontal</enum>
+                        </property>
+                    </widget>
+                </item>
+                <!-- APPLICATION NAVIGATION -->
+                <item>
+                    <widget class="QWidget" name="navigationWidget">
+                        <layout class="QHBoxLayout" name="navigationLayout">
+                            <property name="spacing">
+                                <number>8</number>
+                            </property>
+                            <property name="leftMargin">
+                                <number>16</number>
+                            </property>
+                            <property name="topMargin">
+                                <number>8</number>
+                            </property>
+                            <property name="rightMargin">
+                                <number>16</number>
+                            </property>
+                            <property name="bottomMargin">
+                                <number>8</number>
+                            </property>
+                            <!-- ACCOUNTS -->
+                            <item>
+                                <widget class="QToolButton" name="accountsButton">
+                                    <property name="minimumSize">
+                                        <size>
+                                            <width>0</width>
+                                            <height>36</height>
+                                        </size>
+                                    </property>
+                                    <property name="text">
+                                        <string>Accounts</string>
+                                    </property>
+                                    <property name="checkable">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="checked">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="autoExclusive">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="toolButtonStyle">
+                                        <enum>Qt::ToolButtonStyle::ToolButtonTextOnly</enum>
+                                    </property>
+                                </widget>
+                            </item>
+                            <!-- SECURITY -->
+                            <item>
+                                <widget class="QToolButton" name="securityButton">
+                                    <property name="enabled">
+                                        <bool>false</bool>
+                                    </property>
+                                    <property name="minimumSize">
+                                        <size>
+                                            <width>0</width>
+                                            <height>36</height>
+                                        </size>
+                                    </property>
+                                    <property name="text">
+                                        <string>Security</string>
+                                    </property>
+                                    <property name="checkable">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="autoExclusive">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="toolButtonStyle">
+                                        <enum>Qt::ToolButtonStyle::ToolButtonTextOnly</enum>
+                                    </property>
+                                </widget>
+                            </item>
+                            <!-- IMPORT -->
+                            <item>
+                                <widget class="QToolButton" name="importButton">
+                                    <property name="enabled">
+                                        <bool>false</bool>
+                                    </property>
+                                    <property name="minimumSize">
+                                        <size>
+                                            <width>0</width>
+                                            <height>36</height>
+                                        </size>
+                                    </property>
+                                    <property name="text">
+                                        <string>Import</string>
+                                    </property>
+                                    <property name="checkable">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="autoExclusive">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="toolButtonStyle">
+                                        <enum>Qt::ToolButtonStyle::ToolButtonTextOnly</enum>
+                                    </property>
+                                </widget>
+                            </item>
+                            <!-- EXPORT -->
+                            <item>
+                                <widget class="QToolButton" name="exportButton">
+                                    <property name="enabled">
+                                        <bool>false</bool>
+                                    </property>
+                                    <property name="minimumSize">
+                                        <size>
+                                            <width>0</width>
+                                            <height>36</height>
+                                        </size>
+                                    </property>
+                                    <property name="text">
+                                        <string>Export</string>
+                                    </property>
+                                    <property name="checkable">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="autoExclusive">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="toolButtonStyle">
+                                        <enum>Qt::ToolButtonStyle::ToolButtonTextOnly</enum>
+                                    </property>
+                                </widget>
+                            </item>
+                            <!-- BACKUPS -->
+                            <item>
+                                <widget class="QToolButton" name="backupsButton">
+                                    <property name="enabled">
+                                        <bool>false</bool>
+                                    </property>
+                                    <property name="minimumSize">
+                                        <size>
+                                            <width>0</width>
+                                            <height>36</height>
+                                        </size>
+                                    </property>
+                                    <property name="text">
+                                        <string>Backups</string>
+                                    </property>
+                                    <property name="checkable">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="autoExclusive">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="toolButtonStyle">
+                                        <enum>Qt::ToolButtonStyle::ToolButtonTextOnly</enum>
+                                    </property>
+                                </widget>
+                            </item>
+                            <!-- SETTINGS -->
+                            <item>
+                                <widget class="QToolButton" name="settingsButton">
+                                    <property name="enabled">
+                                        <bool>false</bool>
+                                    </property>
+                                    <property name="minimumSize">
+                                        <size>
+                                            <width>0</width>
+                                            <height>36</height>
+                                        </size>
+                                    </property>
+                                    <property name="text">
+                                        <string>Settings</string>
+                                    </property>
+                                    <property name="checkable">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="autoExclusive">
+                                        <bool>true</bool>
+                                    </property>
+                                    <property name="toolButtonStyle">
+                                        <enum>Qt::ToolButtonStyle::ToolButtonTextOnly</enum>
+                                    </property>
+                                </widget>
+                            </item>
+                            <item>
+                                <spacer name="navigationSpacer">
+                                    <property name="orientation">
+                                        <enum>Qt::Orientation::Horizontal</enum>
+                                    </property>
+                                    <property name="sizeHint" stdset="0">
+                                        <size>
+                                            <width>40</width>
+                                            <height>20</height>
+                                        </size>
+                                    </property>
+                                </spacer>
+                            </item>
+                        </layout>
+                    </widget>
+                </item>
+                <!-- NAVIGATION SEPARATOR -->
+                <item>
+                    <widget class="Line" name="navigationSeparator">
+                        <property name="orientation">
+                            <enum>Qt::Orientation::Horizontal</enum>
+                        </property>
+                    </widget>
+                </item>
+                <!-- APPLICATION PAGES -->
                 <item>
                     <widget class="QStackedWidget" name="applicationStack"/>
                 </item>
             </layout>
         </widget>
-        <!-- MENU BAR -->
-        <widget class="QMenuBar" name="menubar">
-            <!-- FILE MENU -->
-            <widget class="QMenu" name="menuFile">
-                <property name="title">
-                    <string>File</string>
-                </property>
-                <addaction name="actionImport"/>
-                <addaction name="actionExport"/>
-                <addaction name="separator"/>
-                <addaction name="actionExit"/>
-            </widget>
-            <!-- VAULT MENU -->
-            <widget class="QMenu" name="menuVault">
-                <property name="title">
-                    <string>Vault</string>
-                </property>
-                <addaction name="actionLockVault"/>
-                <addaction name="actionChangeMasterPassword"/>
-                <addaction name="separator"/>
-                <addaction name="actionBackupVault"/>
-                <addaction name="actionRestoreVault"/>
-            </widget>
-            <!-- HELP MENU -->
-            <widget class="QMenu" name="menuHelp">
-                <property name="title">
-                    <string>Help</string>
-                </property>
-                <addaction name="actionAbout"/>
-            </widget>
-            <addaction name="menuFile"/>
-            <addaction name="menuVault"/>
-            <addaction name="menuHelp"/>
-        </widget>
         <!-- STATUS BAR -->
         <widget class="QStatusBar" name="statusbar"/>
-        <!-- FILE ACTIONS -->
-        <action name="actionImport">
-            <property name="enabled">
-                <bool>false</bool>
-            </property>
-            <property name="text">
-                <string>Import...</string>
-            </property>
-            <property name="statusTip">
-                <string>Import accounts and credentials from a file</string>
-            </property>
-        </action>
-        <action name="actionExport">
-            <property name="enabled">
-                <bool>false</bool>
-            </property>
-            <property name="text">
-                <string>Export...</string>
-            </property>
-            <property name="statusTip">
-                <string>Export accounts and credentials to a file</string>
-            </property>
-        </action>
+        <!-- APPLICATION ACTIONS -->
         <action name="actionExit">
             <property name="text">
                 <string>Exit</string>
@@ -112,65 +341,7 @@
                 <string>Exit Accounts Manager</string>
             </property>
         </action>
-        <!-- VAULT ACTIONS -->
-        <action name="actionLockVault">
-            <property name="enabled">
-                <bool>false</bool>
-            </property>
-            <property name="text">
-                <string>Lock vault</string>
-            </property>
-            <property name="shortcut">
-                <string>Ctrl+L</string>
-            </property>
-            <property name="statusTip">
-                <string>Lock the current vault</string>
-            </property>
-        </action>
-        <action name="actionChangeMasterPassword">
-            <property name="enabled">
-                <bool>false</bool>
-            </property>
-            <property name="text">
-                <string>Change master password...</string>
-            </property>
-            <property name="statusTip">
-                <string>Change the master password protecting the vault</string>
-            </property>
-        </action>
-        <action name="actionBackupVault">
-            <property name="enabled">
-                <bool>false</bool>
-            </property>
-            <property name="text">
-                <string>Backup vault...</string>
-            </property>
-            <property name="statusTip">
-                <string>Create an encrypted backup of the vault</string>
-            </property>
-        </action>
-        <action name="actionRestoreVault">
-            <property name="enabled">
-                <bool>false</bool>
-            </property>
-            <property name="text">
-                <string>Restore vault...</string>
-            </property>
-            <property name="statusTip">
-                <string>Restore a vault from an encrypted backup</string>
-            </property>
-        </action>
-        <!-- HELP ACTIONS -->
-        <action name="actionAbout">
-            <property name="text">
-                <string>About</string>
-            </property>
-            <property name="statusTip">
-                <string>Display information about Accounts Manager</string>
-            </property>
-        </action>
     </widget>
-    <!-- CUSTOM WIDGETS -->
     <resources/>
     <connections/>
 </ui>

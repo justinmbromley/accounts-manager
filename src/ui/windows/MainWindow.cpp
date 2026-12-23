@@ -7,9 +7,12 @@
 #include <QCloseEvent>
 #include <QMessageBox>
 #include <QStackedWidget>
+#include <QStatusBar>
+#include <QToolButton>
 
 namespace ui {
 
+// CONSTRUCTOR AND DESTRUCTOR
 MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     QMainWindow(parent),
     ui_(std::make_unique<Ui::MainWindow>()) {
@@ -22,9 +25,21 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     ui_->applicationStack->addWidget(accounts_page_);
     ui_->applicationStack->setCurrentWidget(accounts_page_);
 
-    // MENU ACTIONS
+    // APPLICATION NAVIGATION
+    connect(ui_->accountsButton, &QToolButton::clicked, this,
+            [this]() { ui_->applicationStack->setCurrentWidget(accounts_page_); });
+
+    // APPLICATION ACTIONS
+    // Register the exit action independently of a menu bar.
+    addAction(ui_->actionExit);
+
     connect(ui_->actionExit, &QAction::triggered, this, &QWidget::close);
-    connect(ui_->actionAbout, &QAction::triggered, this, &MainWindow::show_about);
+    connect(ui_->aboutButton, &QToolButton::clicked, this, &MainWindow::show_about);
+
+    // INITIAL STATE
+    ui_->accountsButton->setChecked(true);
+
+    ui_->statusbar->showMessage("Local encrypted vault");
 }
 
 MainWindow::~MainWindow() = default;
