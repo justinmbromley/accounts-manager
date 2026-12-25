@@ -77,3 +77,25 @@ add_ui_test(test_create_vault_dialog
 add_ui_test(test_unlock_vault_dialog
     dialogs/unlock_vault_dialog_test.cpp
 )
+
+# PAGES
+add_ui_test(test_export_page
+    pages/export_page_test.cpp
+    accounts_core
+    accounts_data
+)
+
+add_ui_test(test_accounts_page
+    pages/accounts_page_test.cpp
+    accounts_core
+    accounts_data
+)
+
+set_tests_properties(${target}
+    PROPERTIES
+        ENVIRONMENT
+            "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion"
+        ENVIRONMENT_MODIFICATION
+            "QT_QPA_PLATFORMTHEME=unset:"
+        TIMEOUT 15
+)

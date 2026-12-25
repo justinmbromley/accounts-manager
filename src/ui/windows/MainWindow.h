@@ -17,6 +17,7 @@ class MainWindow;
 namespace ui {
 
 class AccountsPage;
+class ExportPage;
 
 /**
  * @brief Application shell for the unlocked vault.
@@ -44,8 +45,9 @@ private:
 
     std::unique_ptr<Ui::MainWindow> ui_;
 
-    // Owned by the application stack through Qt's parent-child ownership.
+    // Owned through Qt's parent-child ownership.
     AccountsPage* accounts_page_ = nullptr;
+    ExportPage* export_page_ = nullptr;
 };
 
 } // namespace ui
