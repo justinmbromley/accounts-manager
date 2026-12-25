@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "AccountsPage.h"
+#include "ExportPage.h"
 #include "ui_MainWindow.h"
 
 #include <QAction>
@@ -21,22 +22,39 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
 
     // APPLICATION PAGES
     accounts_page_ = new AccountsPage(service, ui_->applicationStack);
+    export_page_ = new ExportPage(service, ui_->applicationStack);
 
     ui_->applicationStack->addWidget(accounts_page_);
-    ui_->applicationStack->setCurrentWidget(accounts_page_);
+    ui_->applicationStack->addWidget(export_page_);
 
     // APPLICATION NAVIGATION
     connect(ui_->accountsButton, &QToolButton::clicked, this,
             [this]() { ui_->applicationStack->setCurrentWidget(accounts_page_); });
+
+    connect(ui_->exportButton, &QToolButton::clicked, this, [this]() {
+        // Prevent navigation during an active editing session.
+        if (accounts_page_->is_editing()) {
+            ui_->accountsButton->setChecked(true);
+
+            QMessageBox::information(this, "Account editing in progress",
+                                     "Save or cancel your account changes before switching pages.");
+
+            return;
+        }
+
+        ui_->applicationStack->setCurrentWidget(export_page_);
+    });
 
     // APPLICATION ACTIONS
     // Register the exit action independently of a menu bar.
     addAction(ui_->actionExit);
 
     connect(ui_->actionExit, &QAction::triggered, this, &QWidget::close);
+
     connect(ui_->aboutButton, &QToolButton::clicked, this, &MainWindow::show_about);
 
     // INITIAL STATE
+    ui_->applicationStack->setCurrentWidget(accounts_page_);
     ui_->accountsButton->setChecked(true);
 
     ui_->statusbar->showMessage("Local encrypted vault");

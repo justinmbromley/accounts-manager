@@ -10,6 +10,10 @@ add_library(accounts_ui STATIC
     pages/AccountsPage.cpp
     pages/AccountsPage.ui
 
+    pages/ExportPage.h
+    pages/ExportPage.cpp
+    pages/ExportPage.ui
+
     # MODELS
     model/AccountListModel.h
     model/AccountListModel.cpp
