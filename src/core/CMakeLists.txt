@@ -21,6 +21,8 @@ add_library(accounts_core
     MasterPasswordValidator.cpp
     AccountExporter.cpp
     AccountExporter.h
+    AccountImporter.cpp
+    AccountImporter.h
 )
 
 target_link_libraries(accounts_core

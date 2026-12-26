@@ -116,3 +116,19 @@ add_test(
     NAME test_account_exporter
     COMMAND test_account_exporter
 )
+
+# Account Importer
+qt_add_executable(test_account_importer
+    account_importer_test.cpp
+)
+
+target_link_libraries(test_account_importer
+    PRIVATE
+        Qt6::Test
+        accounts_core
+)
+
+add_test(
+    NAME test_account_importer
+    COMMAND test_account_importer
+)
