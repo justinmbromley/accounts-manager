@@ -91,6 +91,12 @@ add_ui_test(test_accounts_page
     accounts_data
 )
 
+add_ui_test(test_import_page
+    pages/import_page_test.cpp
+    accounts_core
+    accounts_data
+)
+
 set_tests_properties(${target}
     PROPERTIES
         ENVIRONMENT
@@ -99,3 +105,4 @@ set_tests_properties(${target}
             "QT_QPA_PLATFORMTHEME=unset:"
         TIMEOUT 15
 )
+
