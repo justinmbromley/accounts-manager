@@ -3,6 +3,7 @@
 #include "AccountService.h"
 #include "ui_ImportPage.h"
 
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -50,12 +51,20 @@ ImportPage::ImportPage(core::AccountService& service, QWidget* parent) :
 ImportPage::~ImportPage() = default;
 
 // IMPORT FORMAT
-void ImportPage::on_format_changed() {}
+void ImportPage::on_format_changed() {
+    // Require a new source when changing formats.
+    ui_->sourceLineEdit->clear();
+
+    update_import_button();
+}
 
 // SOURCE
 void ImportPage::browse_source() {}
 
-void ImportPage::update_import_button() {}
+void ImportPage::update_import_button() {
+    // Importing requires a source file.
+    ui_->importAccountsButton->setEnabled(!ui_->sourceLineEdit->text().isEmpty());
+}
 
 // ACCOUNT IMPORT
 void ImportPage::import_accounts() {}
