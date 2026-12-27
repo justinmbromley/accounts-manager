@@ -181,6 +181,10 @@ std::expected<void, core::CreateAccountError> SqliteAccountRepository::add(const
     }
 }
 
+std::expected<void, core::CreateAccountError> SqliteAccountRepository::add_many(std::span<const core::Account>) {
+    throw std::logic_error("add_many() is not implemented");
+}
+
 std::optional<core::Account> SqliteAccountRepository::find_by_id(const core::AccountId& id) const {
     QSqlQuery query(db_);
 

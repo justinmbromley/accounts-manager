@@ -2,6 +2,7 @@
 
 #include "Account.h"
 #include "AccountErrors.h"
+#include "AccountExporter.h"
 #include "AccountRepository.h"
 #include "Credential.h"
 #include "ids/EntityIds.h"
@@ -33,6 +34,13 @@ public:
                                                            const std::vector<Credential>& credentials);
     // DELETE
     std::expected<void, DeleteAccountError> delete_account(const AccountId& id);
+
+    // IMPORT
+    std::expected<void, ImportAccountsError> import_accounts(std::span<const Account> accounts);
+
+    // EXPORT
+    QByteArray export_accounts_to_json() const;
+    std::expected<QByteArray, CsvExportError> export_accounts_to_csv() const;
 
 private:
     AccountRepository& repository_;

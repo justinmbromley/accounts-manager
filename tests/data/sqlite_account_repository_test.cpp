@@ -65,6 +65,14 @@ private slots:
     void add_account_duplicate_name_success_test();
     void add_account_rollback_test();
 
+    // BULK CREATION
+    void add_many_success_test();
+    void add_many_empty_success_test();
+    void add_many_existing_id_fails_test();
+    void add_many_duplicate_id_fails_test();
+    void add_many_duplicate_name_success_test();
+    void add_many_rollback_test();
+
     // RETRIEVE
     void find_account_by_id_success_test();
     void find_account_by_id_not_found_test();
@@ -251,7 +259,8 @@ bool SqliteAccountRepositoryTest::does_account_exist(const core::AccountId& id) 
     return query.next();
 }
 
-// Tests
+//----Tests----
+// CREATE
 void SqliteAccountRepositoryTest::add_account_success_test() {
     data::SqliteAccountRepository repository{db_};
 
@@ -362,6 +371,183 @@ void SqliteAccountRepositoryTest::add_account_rollback_test() {
     QCOMPARE(retrieve_account(github.id()), github);
 }
 
+// BULK CREATE
+void SqliteAccountRepositoryTest::add_many_success_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account existing{"Outlook"};
+
+    insert_account(existing);
+
+    const std::vector<core::Account> accounts{
+        core::Account{"Gmail", ordered_test_credentials()},
+        core::Account{"GitHub", {core::Credential{core::CredentialType::Username, "github_user"}}},
+        core::Account{"Discord"}};
+
+    // Method under test.
+    const auto result = repository.add_many(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(repository.list().size(), 4);
+
+    QCOMPARE(retrieve_account(existing.id()), existing);
+
+    // Verify every account and its associated credentials.
+    for (const auto& account : accounts) {
+        const auto persisted_account = retrieve_account(account.id());
+
+        QCOMPARE(persisted_account.id(), account.id());
+        QCOMPARE(persisted_account.name(), account.name());
+        QCOMPARE(persisted_account.created_at(), account.created_at());
+        QCOMPARE(persisted_account.updated_at(), account.updated_at());
+
+        QCOMPARE(retrieve_credentials(account.id()), account.credentials());
+    }
+}
+
+void SqliteAccountRepositoryTest::add_many_existing_id_fails_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account existing{"Gmail"};
+
+    const core::Account github{"GitHub", {core::Credential{core::CredentialType::Password, "examplePassword"}}};
+
+    insert_account(existing);
+
+    const std::vector<core::Account> accounts{github, existing};
+
+    // Method under test.
+    const auto result = repository.add_many(accounts);
+
+    QVERIFY(!result.has_value());
+    QCOMPARE(result.error(), core::CreateAccountError::AlreadyExists);
+
+    // Verify that the entire batch was rolled back.
+    QVERIFY(!does_account_exist(github.id()));
+    QVERIFY(retrieve_credentials(github.id()).empty());
+
+    QCOMPARE(retrieve_account(existing.id()), existing);
+    QCOMPARE(repository.list().size(), 1);
+
+    // Verify that subsequent transactions can succeed.
+    QVERIFY(repository.add(github).has_value());
+}
+
+void SqliteAccountRepositoryTest::add_many_rollback_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account existing{"Outlook", {core::Credential{core::CredentialType::Email, "existing@example.com"}}};
+
+    QVERIFY(repository.add(existing).has_value());
+
+    // Force insertion of a specific credential to fail.
+    QSqlQuery query(db_);
+
+    QVERIFY2(query.exec(R"(
+        CREATE TRIGGER fail_credential_insert
+        BEFORE INSERT ON credentials
+        WHEN NEW.value = 'force-rollback'
+        BEGIN
+            SELECT RAISE(
+                ABORT,
+                'Forced credential insertion failure'
+            );
+        END
+    )"),
+             qPrintable(query.lastError().text()));
+
+    const core::Account gmail{"Gmail", {core::Credential{core::CredentialType::Email, "user@example.com"}}};
+
+    const core::Account github{"GitHub",
+                               {core::Credential{core::CredentialType::Username, "github_user"},
+                                core::Credential{core::CredentialType::Password, "force-rollback"}}};
+
+    const std::vector<core::Account> accounts{gmail, github};
+
+    // Method under test.
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(repository.add_many(accounts)));
+
+    // Verify that neither account was persisted.
+    QVERIFY(!does_account_exist(gmail.id()));
+    QVERIFY(!does_account_exist(github.id()));
+
+    // Verify that all associated credentials were rolled back.
+    QVERIFY(retrieve_credentials(gmail.id()).empty());
+    QVERIFY(retrieve_credentials(github.id()).empty());
+
+    // Verify that the existing account remains unchanged.
+    QCOMPARE(repository.list().size(), 1);
+
+    QCOMPARE(retrieve_account(existing.id()).name(), existing.name());
+
+    QCOMPARE(retrieve_credentials(existing.id()), existing.credentials());
+
+    // Verify that the connection remains usable.
+    QVERIFY(repository.add(gmail).has_value());
+}
+
+void SqliteAccountRepositoryTest::add_many_empty_success_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account existing{"Gmail"};
+
+    insert_account(existing);
+
+    const std::vector<core::Account> accounts;
+
+    // Method under test.
+    const auto result = repository.add_many(accounts);
+
+    QVERIFY(result.has_value());
+
+    // Verify that the existing account remains unchanged.
+    QCOMPARE(repository.list().size(), 1);
+    QCOMPARE(retrieve_account(existing.id()), existing);
+}
+
+void SqliteAccountRepositoryTest::add_many_duplicate_id_fails_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account gmail{"Gmail", {core::Credential{core::CredentialType::Password, "examplePassword"}}};
+
+    const std::vector<core::Account> accounts{gmail, gmail};
+
+    // Method under test.
+    const auto result = repository.add_many(accounts);
+
+    QVERIFY(!result.has_value());
+    QCOMPARE(result.error(), core::CreateAccountError::AlreadyExists);
+
+    // Verify that the entire batch was rolled back.
+    QVERIFY(!does_account_exist(gmail.id()));
+    QVERIFY(retrieve_credentials(gmail.id()).empty());
+    QVERIFY(repository.list().empty());
+}
+
+void SqliteAccountRepositoryTest::add_many_duplicate_name_success_test() {
+    data::SqliteAccountRepository repository{db_};
+
+    const core::Account first{"Gmail"};
+    const core::Account second{"Gmail"};
+
+    QVERIFY(first.id() != second.id());
+
+    const std::vector<core::Account> accounts{first, second};
+
+    // Method under test.
+    const auto result = repository.add_many(accounts);
+
+    QVERIFY(result.has_value());
+
+    // Verify that both accounts were persisted independently.
+    QCOMPARE(repository.list().size(), 2);
+
+    QCOMPARE(retrieve_account(first.id()), first);
+    QCOMPARE(retrieve_account(second.id()), second);
+}
+
+// RETRIEVE
 void SqliteAccountRepositoryTest::find_account_by_id_success_test() {
     data::SqliteAccountRepository repository{db_};
 

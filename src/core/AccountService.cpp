@@ -2,6 +2,8 @@
 #include "AccountValidator.h"
 #include "CredentialValidator.h"
 
+#include <stdexcept>
+
 namespace core {
 
 // CONSTRUCTOR
@@ -76,6 +78,18 @@ std::expected<void, UpdateAccountError> AccountService::update_account(const Acc
 // DELETE
 std::expected<void, DeleteAccountError> AccountService::delete_account(const AccountId& id) {
     return repository_.remove(id);
+}
+
+// IMPORT
+std::expected<void, ImportAccountsError> AccountService::import_accounts(std::span<const Account> accounts) {
+    throw std::logic_error("Not implemented");
+}
+
+// EXPORT
+QByteArray AccountService::export_accounts_to_json() const { throw std::logic_error("Not implemented"); }
+
+std::expected<QByteArray, CsvExportError> AccountService::export_accounts_to_csv() const {
+    throw std::logic_error("Not implemented");
 }
 
 } // namespace core

@@ -13,6 +13,7 @@ public:
 
     // CREATE
     std::expected<void, core::CreateAccountError> add(const core::Account& account) override;
+    std::expected<void, core::CreateAccountError> add_many(std::span<const core::Account> accounts) override;
 
     // RETRIEVE
     std::optional<core::Account> find_by_id(const core::AccountId& id) const override;

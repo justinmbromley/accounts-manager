@@ -13,6 +13,10 @@ std::expected<void, core::CreateAccountError> InMemoryAccountRepository::add(con
     return {};
 }
 
+std::expected<void, core::CreateAccountError> InMemoryAccountRepository::add_many(std::span<const core::Account>) {
+    throw std::logic_error("add_many() is not implemented");
+}
+
 // RETRIEVE
 std::optional<core::Account> InMemoryAccountRepository::find_by_id(const core::AccountId& id) const {
     const auto it = std::ranges::find_if(accounts_, [&id](const core::Account& account) { return account.id() == id; });
