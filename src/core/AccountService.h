@@ -7,10 +7,12 @@
 #include "Credential.h"
 #include "ids/EntityIds.h"
 
+#include <QByteArray>
 #include <QString>
 
 #include <expected>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace core {

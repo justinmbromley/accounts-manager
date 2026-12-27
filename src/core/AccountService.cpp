@@ -82,14 +82,57 @@ std::expected<void, DeleteAccountError> AccountService::delete_account(const Acc
 
 // IMPORT
 std::expected<void, ImportAccountsError> AccountService::import_accounts(std::span<const Account> accounts) {
-    throw std::logic_error("Not implemented");
+    // Validate every account before modifying the repository.
+    for (const auto& account : accounts) {
+        if (!is_valid_account_name(account.name())) {
+            return std::unexpected(ImportAccountsError::EmptyName);
+        }
+
+        if (!are_valid_credentials(account.credentials())) {
+            return std::unexpected(ImportAccountsError::InvalidCredential);
+        }
+    }
+
+    // Persist all accounts atomically through the repository.
+    const auto result = repository_.add_many(accounts);
+
+    // Translate repository errors into import errors.
+    if (!result) {
+        switch (result.error()) {
+        case CreateAccountError::EmptyName:
+            return std::unexpected(ImportAccountsError::EmptyName);
+
+        case CreateAccountError::InvalidCredential:
+            return std::unexpected(ImportAccountsError::InvalidCredential);
+
+        case CreateAccountError::AlreadyExists:
+            return std::unexpected(ImportAccountsError::AlreadyExists);
+
+        case CreateAccountError::StorageFailure:
+            return std::unexpected(ImportAccountsError::StorageFailure);
+        }
+
+        throw std::logic_error("Unhandled account creation error");
+    }
+
+    return {};
 }
 
 // EXPORT
-QByteArray AccountService::export_accounts_to_json() const { throw std::logic_error("Not implemented"); }
+QByteArray AccountService::export_accounts_to_json() const {
+    // Retrieve all accounts and their credentials.
+    const auto accounts = repository_.list();
+
+    // Serialise accounts into the JSON export format.
+    return core::export_accounts_to_json(accounts);
+}
 
 std::expected<QByteArray, CsvExportError> AccountService::export_accounts_to_csv() const {
-    throw std::logic_error("Not implemented");
+    // Retrieve all accounts and their credentials.
+    const auto accounts = repository_.list();
+
+    // Serialise accounts into the CSV export format.
+    return core::export_accounts_to_csv(accounts);
 }
 
 } // namespace core

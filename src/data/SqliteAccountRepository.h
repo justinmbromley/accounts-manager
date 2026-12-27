@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AccountErrors.h"
 #include "AccountRepository.h"
 
 #include <QSqlDatabase>
@@ -27,6 +28,8 @@ public:
     std::expected<void, core::DeleteAccountError> remove(const core::AccountId& id) override;
 
 private:
+    std::expected<void, core::CreateAccountError> insert_account(const core::Account& account);
+
     QSqlDatabase db_;
 };
 
