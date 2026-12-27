@@ -25,6 +25,7 @@ public:
     // CREATE
     std::expected<AccountId, CreateAccountError> create_account(const QString& name,
                                                                 const std::vector<Credential>& credentials = {});
+    std::expected<void, CreateAccountError> create_accounts(std::span<const Account> accounts);
 
     // RETRIEVE
     std::optional<Account> find_account_by_id(const AccountId& id) const;

@@ -1,7 +1,9 @@
 #include "AccountService.h"
+#include "Account.h"
 #include "AccountValidator.h"
 #include "CredentialValidator.h"
 
+#include <qsystemsemaphore.h>
 #include <stdexcept>
 
 namespace core {
@@ -35,6 +37,10 @@ AccountService::create_account(const QString& name, const std::vector<Credential
     }
 
     return id;
+}
+
+std::expected<void, CreateAccountError> AccountService::create_accounts(std::span<const Account> accounts) {
+    return std::unexpected(CreateAccountError::StorageFailure);
 }
 
 // RETRIEVE

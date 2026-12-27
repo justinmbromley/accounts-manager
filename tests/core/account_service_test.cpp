@@ -19,6 +19,13 @@ private slots:
     void create_account_blank_name_fails_test();
     void create_account_invalid_credential_fails_test();
 
+    void create_accounts_success_test();
+    void create_accounts_empty_success_test();
+    void create_accounts_blank_name_fails_test();
+    void create_accounts_invalid_credential_fails_test();
+    void create_accounts_duplicate_id_fails_test();
+    void create_accounts_existing_id_fails_test();
+
     // RETRIEVE
     void find_account_by_id_success_test();
     void find_account_by_id_not_found_test();
@@ -123,6 +130,178 @@ void AccountServiceTest::create_account_invalid_credential_fails_test() {
     QCOMPARE(service.list_accounts().size(), 0);
 }
 
+void AccountServiceTest::create_accounts_success_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const std::vector<core::Account> accounts{
+        core::Account{"Gmail",
+                      {core::Credential{core::CredentialType::Email, "user@example.com"},
+                       core::Credential{core::CredentialType::Password, "password123"}}},
+        core::Account{"GitHub"}};
+
+    // Method under test.
+    const auto result = service.create_accounts(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(service.list_accounts().size(), 3);
+
+    // Verify that every supplied account was persisted unchanged.
+    for (const auto& account : accounts) {
+        const auto persisted_account = service.find_account_by_id(account.id());
+
+        QVERIFY(persisted_account.has_value());
+        QCOMPARE(*persisted_account, account);
+    }
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::create_accounts_empty_success_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const std::vector<core::Account> accounts;
+
+    // Method under test.
+    const auto result = service.create_accounts(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::create_accounts_blank_name_fails_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const std::vector<core::Account> accounts{core::Account{"Gmail"}, core::Account{"   "}};
+
+    // Method under test.
+    const auto result = service.create_accounts(accounts);
+
+    QVERIFY(!result.has_value());
+    QCOMPARE(result.error(), core::CreateAccountError::EmptyName);
+
+    // Verify that no new accounts were created.
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::create_accounts_duplicate_id_fails_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const core::Account gmail{"Gmail"};
+
+    const std::vector<core::Account> accounts{gmail, gmail};
+
+    // Method under test.
+    const auto result = service.create_accounts(accounts);
+
+    QVERIFY(!result.has_value());
+    QCOMPARE(result.error(), core::CreateAccountError::AlreadyExists);
+
+    // Verify that no new accounts were created.
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::create_accounts_invalid_credential_fails_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const std::vector<core::Account> accounts{
+        core::Account{"Gmail"}, core::Account{"GitHub", {core::Credential{core::CredentialType::None, "value"}}}};
+
+    // Method under test.
+    const auto result = service.create_accounts(accounts);
+
+    QVERIFY(!result.has_value());
+    QCOMPARE(result.error(), core::CreateAccountError::InvalidCredential);
+
+    // Verify that no new accounts were created.
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::create_accounts_existing_id_fails_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account gmail{"Gmail"};
+    const core::Account github{"GitHub"};
+
+    QVERIFY(repository.add(gmail).has_value());
+
+    const std::vector<core::Account> accounts{github, gmail};
+
+    // Method under test.
+    const auto result = service.create_accounts(accounts);
+
+    QVERIFY(!result.has_value());
+    QCOMPARE(result.error(), core::CreateAccountError::AlreadyExists);
+
+    // Verify that no new accounts were created.
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the preceding valid account was not persisted.
+    QVERIFY(!service.find_account_by_id(github.id()).has_value());
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(gmail.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, gmail);
+}
+
+// RETRIEVE
 void AccountServiceTest::find_account_by_id_success_test() {
     data::InMemoryAccountRepository repository{};
     core::AccountService service{repository};
