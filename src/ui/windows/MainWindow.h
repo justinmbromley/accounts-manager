@@ -18,6 +18,7 @@ namespace ui {
 
 class AccountsPage;
 class ExportPage;
+class ImportPage;
 
 /**
  * @brief Application shell for the unlocked vault.
@@ -48,6 +49,7 @@ private:
     // Owned through Qt's parent-child ownership.
     AccountsPage* accounts_page_ = nullptr;
     ExportPage* export_page_ = nullptr;
+    ImportPage* import_page_ = nullptr;
 };
 
 } // namespace ui

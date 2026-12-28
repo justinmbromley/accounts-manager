@@ -5,10 +5,12 @@
 #include "AccountSummary.h"
 #include "ids/EntityIds.h"
 
+#include <QByteArray>
 #include <QString>
 
 #include <expected>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace core {
@@ -19,6 +21,11 @@ public:
 
     // CREATE
     virtual std::expected<void, CreateAccountError> add(const Account& account) = 0;
+
+    // Inserts all accounts atomically.
+    // If any insertion fails, the repository remains unchanged.
+    // An empty collection succeeds without modifying the repository.
+    virtual std::expected<void, CreateAccountError> add_many(std::span<const Account> accounts) = 0;
 
     // RETRIEVE
     virtual std::optional<Account> find_by_id(const AccountId& id) const = 0;

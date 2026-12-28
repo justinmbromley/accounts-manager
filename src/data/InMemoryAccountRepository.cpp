@@ -1,6 +1,8 @@
 #include "InMemoryAccountRepository.h"
 #include "AccountErrors.h"
 
+#include <algorithm>
+
 namespace data {
 
 // CREATE
@@ -10,6 +12,39 @@ std::expected<void, core::CreateAccountError> InMemoryAccountRepository::add(con
     }
 
     accounts_.push_back(account);
+    return {};
+}
+
+std::expected<void, core::CreateAccountError>
+InMemoryAccountRepository::add_many(std::span<const core::Account> accounts) {
+    // An empty collection requires no changes.
+    if (accounts.empty()) {
+        return {};
+    }
+
+    // Stage all changes to ensure atomic insertion.
+    auto staged_accounts = accounts_;
+
+    // Reserve sufficient space for the new accounts.
+    staged_accounts.reserve(staged_accounts.size() + accounts.size());
+
+    for (const auto& account : accounts) {
+        // Reject duplicate identities among existing and staged accounts.
+        const auto it = std::ranges::find_if(staged_accounts, [&account](const core::Account& stored_account) {
+            return stored_account.id() == account.id();
+        });
+
+        if (it != staged_accounts.cend()) {
+            return std::unexpected(core::CreateAccountError::AlreadyExists);
+        }
+
+        // Stage the account without modifying the repository.
+        staged_accounts.push_back(account);
+    }
+
+    // Commit the changes only after every account has been inserted.
+    accounts_.swap(staged_accounts);
+
     return {};
 }
 

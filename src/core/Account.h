@@ -5,7 +5,6 @@
 
 #include <QDateTime>
 #include <QString>
-#include <qdatetime.h>
 #include <vector>
 
 namespace core {
@@ -21,7 +20,7 @@ public:
 
     // METHODS
     // Update account details
-    void update_details(const QString& name, const std::vector<Credential>& creentials);
+    void update_details(const QString& name, const std::vector<Credential>& credentials);
 
     // Getters
     const AccountId& id() const noexcept;

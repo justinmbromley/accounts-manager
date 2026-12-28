@@ -21,4 +21,11 @@ enum class DeleteAccountError {
 enum class FindAccountByIdError {
 };
 
+enum class ImportAccountsError {
+    EmptyName,
+    InvalidCredential,
+    AlreadyExists,
+    StorageFailure
+};
+
 } // namespace core

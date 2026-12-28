@@ -8,11 +8,17 @@ class InMemoryAccountRepositoryTest : public QObject {
     Q_OBJECT
 
 private slots:
-    void dummy();
-
+    // CREATE
     void add_account_success_test();
     void add_account_duplicate_id_fails_test();
 
+    // BULK CREATION
+    void add_many_success_test();
+    void add_many_empty_success_test();
+    void add_many_existing_id_fails_test();
+    void add_many_duplicate_id_fails_test();
+
+    // RETRIEVE
     void find_account_by_id_success_test();
     void find_account_by_id_not_found_test();
 
@@ -22,15 +28,16 @@ private slots:
     void list_accounts_success_test();
     void list_accounts_empty_test();
 
+    // UPDATE
     void update_account_success_test();
     void update_account_not_found_test();
 
+    // REMOVE
     void remove_account_success_test();
     void remove_account_not_found_test();
 };
 
-void InMemoryAccountRepositoryTest::dummy() { QVERIFY(true); }
-
+// CREATE
 void InMemoryAccountRepositoryTest::add_account_success_test() {
     const QString name = "Gmail";
 
@@ -70,6 +77,95 @@ void InMemoryAccountRepositoryTest::add_account_duplicate_id_fails_test() {
     QCOMPARE(result.error(), core::CreateAccountError::AlreadyExists);
 }
 
+// BULK CREATION
+void InMemoryAccountRepositoryTest::add_many_success_test() {
+    data::InMemoryAccountRepository repository{};
+
+    const core::Account existing{"Gmail"};
+
+    QVERIFY(repository.add(existing).has_value());
+
+    const std::vector<core::Account> accounts{
+        core::Account{"Gmail", {core::Credential{core::CredentialType::Email, "user@example.com"}}},
+        core::Account{"GitHub"}};
+
+    // Method under test.
+    const auto result = repository.add_many(accounts);
+
+    QVERIFY(result.has_value());
+    QCOMPARE(repository.list().size(), 3);
+
+    // Verify that the existing account remains unchanged.
+    const auto persisted_existing = repository.find_by_id(existing.id());
+
+    QVERIFY(persisted_existing.has_value());
+    QCOMPARE(*persisted_existing, existing);
+
+    // Verify that every new account was inserted.
+    for (const auto& account : accounts) {
+        const auto persisted_account = repository.find_by_id(account.id());
+
+        QVERIFY(persisted_account.has_value());
+        QCOMPARE(*persisted_account, account);
+    }
+}
+
+void InMemoryAccountRepositoryTest::add_many_empty_success_test() {
+    data::InMemoryAccountRepository repository{};
+
+    const core::Account existing{"Gmail"};
+
+    QVERIFY(repository.add(existing).has_value());
+
+    const std::vector<core::Account> accounts;
+
+    const auto result = repository.add_many(accounts);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(repository.list().size(), 1);
+    QCOMPARE(repository.list().front(), existing);
+}
+
+void InMemoryAccountRepositoryTest::add_many_existing_id_fails_test() {
+    data::InMemoryAccountRepository repository{};
+
+    const core::Account existing{"Gmail"};
+    const core::Account github{"GitHub"};
+
+    QVERIFY(repository.add(existing).has_value());
+
+    const std::vector<core::Account> accounts{github, existing};
+
+    // Method under test.
+    const auto result = repository.add_many(accounts);
+
+    QVERIFY(!result.has_value());
+    QCOMPARE(result.error(), core::CreateAccountError::AlreadyExists);
+
+    // Verify that no new accounts were inserted.
+    QCOMPARE(repository.list().size(), 1);
+    QCOMPARE(repository.list().front(), existing);
+
+    QVERIFY(!repository.find_by_id(github.id()).has_value());
+}
+
+void InMemoryAccountRepositoryTest::add_many_duplicate_id_fails_test() {
+    data::InMemoryAccountRepository repository{};
+
+    const core::Account gmail{"Gmail"};
+
+    const std::vector<core::Account> accounts{gmail, gmail};
+
+    const auto result = repository.add_many(accounts);
+
+    QVERIFY(!result.has_value());
+    QCOMPARE(result.error(), core::CreateAccountError::AlreadyExists);
+
+    QVERIFY(repository.list().empty());
+}
+
+// RETRIEVE
 void InMemoryAccountRepositoryTest::find_account_by_id_success_test() {
     data::InMemoryAccountRepository repository{};
 
