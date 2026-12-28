@@ -1,21 +1,17 @@
 #pragma once
 
-#include "Account.h"
 #include "AccountErrors.h"
 #include "AccountExporter.h"
+#include "AccountImporter.h"
 #include "AccountRepository.h"
-#include "Credential.h"
-#include "ids/EntityIds.h"
 
-#include <QByteArray>
-#include <QString>
-
-#include <expected>
-#include <optional>
-#include <span>
-#include <vector>
+#include <variant>
 
 namespace core {
+
+// ERRORS
+using ImportFromJsonError = std::variant<JsonImportError, CreateAccountError>;
+using ImportFromCsvError = std::variant<CsvImportError, CreateAccountError>;
 
 class AccountService {
 public:
@@ -39,6 +35,8 @@ public:
     std::expected<void, DeleteAccountError> delete_account(const AccountId& id);
 
     // IMPORT
+    std::expected<void, ImportFromJsonError> import_accounts_from_json(const QByteArray& data);
+    std::expected<void, ImportFromCsvError> import_accounts_from_csv(const QByteArray& data);
 
     // EXPORT
     QByteArray export_accounts_to_json() const;

@@ -101,6 +101,13 @@ std::expected<void, DeleteAccountError> AccountService::delete_account(const Acc
 }
 
 // IMPORT
+std::expected<void, ImportFromJsonError> AccountService::import_accounts_from_json(const QByteArray&) {
+    return std::unexpected(ImportFromJsonError{CreateAccountError::StorageFailure});
+}
+
+std::expected<void, ImportFromCsvError> AccountService::import_accounts_from_csv(const QByteArray&) {
+    return std::unexpected(ImportFromCsvError{CreateAccountError::StorageFailure});
+}
 
 // EXPORT
 QByteArray AccountService::export_accounts_to_json() const {

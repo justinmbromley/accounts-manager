@@ -4,10 +4,13 @@
 #include "InMemoryAccountRepository.h"
 #include "ids/EntityIds.h"
 
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QtTest>
+
+#include <variant>
 
 class AccountServiceTest : public QObject {
     Q_OBJECT
@@ -48,6 +51,17 @@ private slots:
     void delete_account_success_test();
     void delete_account_not_found_test();
 
+    // IMPORT
+    void import_accounts_from_json_success_test();
+    void import_accounts_from_json_empty_success_test();
+    void import_accounts_from_json_invalid_data_fails_test();
+    void import_accounts_from_json_storage_failure_test();
+
+    void import_accounts_from_csv_success_test();
+    void import_accounts_from_csv_empty_success_test();
+    void import_accounts_from_csv_invalid_data_fails_test();
+    void import_accounts_from_csv_storage_failure_test();
+
     // EXPORT
     void export_accounts_to_json_success_test();
     void export_accounts_to_json_empty_test();
@@ -56,6 +70,52 @@ private slots:
     void export_accounts_to_csv_empty_test();
     void export_accounts_to_csv_unsupported_credential_fails_test();
 };
+
+namespace {
+
+class FailingAccountRepository final : public core::AccountRepository {
+public:
+    // CREATE
+    std::expected<void, core::CreateAccountError> add(const core::Account& account) override {
+        return repository_.add(account);
+    }
+
+    std::expected<void, core::CreateAccountError> add_many(std::span<const core::Account>) override {
+        ++add_many_calls_;
+
+        return std::unexpected(core::CreateAccountError::StorageFailure);
+    }
+
+    // RETRIEVE
+    std::optional<core::Account> find_by_id(const core::AccountId& id) const override {
+        return repository_.find_by_id(id);
+    }
+
+    std::vector<core::AccountSummary> find_accounts_by_name(const QString& query) const override {
+        return repository_.find_accounts_by_name(query);
+    }
+
+    std::vector<core::Account> list() const override { return repository_.list(); }
+
+    // UPDATE
+    std::expected<void, core::UpdateAccountError> update(const core::Account& account) override {
+        return repository_.update(account);
+    }
+
+    // DELETE
+    std::expected<void, core::DeleteAccountError> remove(const core::AccountId& id) override {
+        return repository_.remove(id);
+    }
+
+    // GETTERS
+    int add_many_calls() const noexcept { return add_many_calls_; }
+
+private:
+    data::InMemoryAccountRepository repository_;
+    int add_many_calls_ = 0;
+};
+
+} // namespace
 
 void AccountServiceTest::create_account_success_test() {
     data::InMemoryAccountRepository repository{};
@@ -545,6 +605,357 @@ void AccountServiceTest::delete_account_not_found_test() {
 
     QVERIFY(!result.has_value());
     QCOMPARE(result.error(), core::DeleteAccountError::NotFound);
+}
+
+// IMPORT
+void AccountServiceTest::import_accounts_from_json_success_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const QByteArray data = R"(
+        {
+            "format": "accounts-manager",
+            "version": 1,
+            "accounts": [
+                {
+                    "name": "Gmail",
+                    "created_at": "2026-01-01T10:00:00.000Z",
+                    "updated_at": "2026-01-02T10:00:00.000Z",
+                    "credentials": [
+                        {
+                            "type": "email",
+                            "value": "user@example.com"
+                        },
+                        {
+                            "type": "password",
+                            "value": "password123"
+                        }
+                    ]
+                },
+                {
+                    "name": "GitHub",
+                    "created_at": "2026-01-01T10:00:00.000Z",
+                    "updated_at": "2026-01-01T10:00:00.000Z",
+                    "credentials": []
+                }
+            ]
+        }
+    )";
+
+    // Method under test.
+    const auto result = service.import_accounts_from_json(data);
+
+    QVERIFY(result.has_value());
+
+    const auto accounts = service.list_accounts();
+
+    QCOMPARE(accounts.size(), 3);
+
+    // Verify the imported Gmail account.
+    const auto& gmail = accounts.at(1);
+
+    QCOMPARE(gmail.name(), QString{"Gmail"});
+    QCOMPARE(gmail.credentials().size(), 2);
+
+    QCOMPARE(gmail.credentials().at(0).type, core::CredentialType::Email);
+
+    QVERIFY(std::holds_alternative<QString>(gmail.credentials().at(0).value));
+
+    QCOMPARE(std::get<QString>(gmail.credentials().at(0).value), QString{"user@example.com"});
+
+    QCOMPARE(gmail.credentials().at(1).type, core::CredentialType::Password);
+
+    QVERIFY(std::holds_alternative<QString>(gmail.credentials().at(1).value));
+
+    QCOMPARE(std::get<QString>(gmail.credentials().at(1).value), QString{"password123"});
+
+    // Verify that the original timestamps were preserved.
+    QCOMPARE(gmail.created_at(), QDateTime::fromString("2026-01-01T10:00:00.000Z", Qt::ISODateWithMs));
+
+    QCOMPARE(gmail.updated_at(), QDateTime::fromString("2026-01-02T10:00:00.000Z", Qt::ISODateWithMs));
+
+    // Verify the imported GitHub account.
+    const auto& github = accounts.at(2);
+
+    QCOMPARE(github.name(), QString{"GitHub"});
+    QVERIFY(github.credentials().empty());
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::import_accounts_from_json_empty_success_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const QByteArray data = R"(
+        {
+            "format": "accounts-manager",
+            "version": 1,
+            "accounts": []
+        }
+    )";
+
+    // Method under test.
+    const auto result = service.import_accounts_from_json(data);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::import_accounts_from_json_invalid_data_fails_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const QByteArray data = R"(
+        {
+            "format": "accounts-manager",
+            "version": 1,
+            "accounts": [
+                {
+                    "name": "Gmail",
+                    "created_at": "2026-01-01T10:00:00.000Z",
+                    "updated_at": "2026-01-01T10:00:00.000Z",
+                    "credentials": []
+                },
+                {
+                    "name": "   ",
+                    "created_at": "2026-01-01T10:00:00.000Z",
+                    "updated_at": "2026-01-01T10:00:00.000Z",
+                    "credentials": []
+                }
+            ]
+        }
+    )";
+
+    // Method under test.
+    const auto result = service.import_accounts_from_json(data);
+
+    QVERIFY(!result.has_value());
+
+    // Verify that the importer error was propagated.
+    QVERIFY(std::holds_alternative<core::JsonImportError>(result.error()));
+
+    QCOMPARE(std::get<core::JsonImportError>(result.error()), core::JsonImportError::InvalidAccount);
+
+    // Verify that no new accounts were imported.
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::import_accounts_from_csv_success_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const QByteArray data = "name,username,email,password\r\n"
+                            "Gmail,,user@example.com,password123\r\n"
+                            "GitHub,,,\r\n";
+
+    // Method under test.
+    const auto result = service.import_accounts_from_csv(data);
+
+    QVERIFY(result.has_value());
+
+    const auto accounts = service.list_accounts();
+
+    QCOMPARE(accounts.size(), 3);
+
+    // Verify the imported Gmail account.
+    const auto& gmail = accounts.at(1);
+
+    QCOMPARE(gmail.name(), QString{"Gmail"});
+    QCOMPARE(gmail.credentials().size(), 2);
+
+    QCOMPARE(gmail.credentials().at(0).type, core::CredentialType::Email);
+
+    QVERIFY(std::holds_alternative<QString>(gmail.credentials().at(0).value));
+
+    QCOMPARE(std::get<QString>(gmail.credentials().at(0).value), QString{"user@example.com"});
+
+    QCOMPARE(gmail.credentials().at(1).type, core::CredentialType::Password);
+
+    QVERIFY(std::holds_alternative<QString>(gmail.credentials().at(1).value));
+
+    QCOMPARE(std::get<QString>(gmail.credentials().at(1).value), QString{"password123"});
+
+    // Verify the imported GitHub account.
+    const auto& github = accounts.at(2);
+
+    QCOMPARE(github.name(), QString{"GitHub"});
+    QVERIFY(github.credentials().empty());
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::import_accounts_from_csv_empty_success_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const QByteArray data = "name,username,email,password\r\n";
+
+    // Method under test.
+    const auto result = service.import_accounts_from_csv(data);
+
+    QVERIFY(result.has_value());
+
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::import_accounts_from_csv_invalid_data_fails_test() {
+    data::InMemoryAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const QByteArray data = "name,username,email,password\r\n"
+                            "Gmail,,user@example.com,password123\r\n"
+                            "GitHub,username\r\n";
+
+    // Method under test.
+    const auto result = service.import_accounts_from_csv(data);
+
+    QVERIFY(!result.has_value());
+
+    // Verify that the importer error was propagated.
+    QVERIFY(std::holds_alternative<core::CsvImportError>(result.error()));
+
+    QCOMPARE(std::get<core::CsvImportError>(result.error()), core::CsvImportError::InvalidRecord);
+
+    // Verify that no new accounts were imported.
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::import_accounts_from_json_storage_failure_test() {
+    FailingAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const QByteArray data = R"(
+        {
+            "format": "accounts-manager",
+            "version": 1,
+            "accounts": [
+                {
+                    "name": "Gmail",
+                    "created_at": "2026-01-01T10:00:00.000Z",
+                    "updated_at": "2026-01-01T10:00:00.000Z",
+                    "credentials": []
+                }
+            ]
+        }
+    )";
+
+    // Method under test.
+    const auto result = service.import_accounts_from_json(data);
+
+    QVERIFY(!result.has_value());
+
+    // Verify that persistence was attempted.
+    QCOMPARE(repository.add_many_calls(), 1);
+
+    // Verify that the repository error was propagated.
+    QVERIFY(std::holds_alternative<core::CreateAccountError>(result.error()));
+
+    QCOMPARE(std::get<core::CreateAccountError>(result.error()), core::CreateAccountError::StorageFailure);
+
+    // Verify that no new accounts were imported.
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
+}
+
+void AccountServiceTest::import_accounts_from_csv_storage_failure_test() {
+    FailingAccountRepository repository{};
+    core::AccountService service{repository};
+
+    const core::Account outlook{"Outlook"};
+
+    QVERIFY(repository.add(outlook).has_value());
+
+    const QByteArray data = "name,username,email,password\r\n"
+                            "Gmail,,user@example.com,password123\r\n";
+
+    // Method under test.
+    const auto result = service.import_accounts_from_csv(data);
+
+    QVERIFY(!result.has_value());
+
+    // Verify that persistence was attempted.
+    QCOMPARE(repository.add_many_calls(), 1);
+
+    // Verify that the repository error was propagated.
+    QVERIFY(std::holds_alternative<core::CreateAccountError>(result.error()));
+
+    QCOMPARE(std::get<core::CreateAccountError>(result.error()), core::CreateAccountError::StorageFailure);
+
+    // Verify that no new accounts were imported.
+    QCOMPARE(service.list_accounts().size(), 1);
+
+    // Verify that the existing account remains unchanged.
+    const auto existing_account = service.find_account_by_id(outlook.id());
+
+    QVERIFY(existing_account.has_value());
+    QCOMPARE(*existing_account, outlook);
 }
 
 // EXPORT
