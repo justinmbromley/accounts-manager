@@ -39,7 +39,6 @@ public:
     std::expected<void, DeleteAccountError> delete_account(const AccountId& id);
 
     // IMPORT
-    std::expected<void, ImportAccountsError> import_accounts(std::span<const Account> accounts);
 
     // EXPORT
     QByteArray export_accounts_to_json() const;

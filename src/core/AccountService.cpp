@@ -40,7 +40,21 @@ AccountService::create_account(const QString& name, const std::vector<Credential
 }
 
 std::expected<void, CreateAccountError> AccountService::create_accounts(std::span<const Account> accounts) {
-    return std::unexpected(CreateAccountError::StorageFailure);
+    // Validate every account before modifying the repository.
+    for (const auto& account : accounts) {
+        // Validate the account name.
+        if (!is_valid_account_name(account.name())) {
+            return std::unexpected(CreateAccountError::EmptyName);
+        }
+
+        // Ensure all supplied credentials satisfy the validation rules.
+        if (!are_valid_credentials(account.credentials())) {
+            return std::unexpected(CreateAccountError::InvalidCredential);
+        }
+    }
+
+    // Persist all accounts atomically through the repository.
+    return repository_.add_many(accounts);
 }
 
 // RETRIEVE
@@ -87,42 +101,6 @@ std::expected<void, DeleteAccountError> AccountService::delete_account(const Acc
 }
 
 // IMPORT
-std::expected<void, ImportAccountsError> AccountService::import_accounts(std::span<const Account> accounts) {
-    // Validate every account before modifying the repository.
-    for (const auto& account : accounts) {
-        if (!is_valid_account_name(account.name())) {
-            return std::unexpected(ImportAccountsError::EmptyName);
-        }
-
-        if (!are_valid_credentials(account.credentials())) {
-            return std::unexpected(ImportAccountsError::InvalidCredential);
-        }
-    }
-
-    // Persist all accounts atomically through the repository.
-    const auto result = repository_.add_many(accounts);
-
-    // Translate repository errors into import errors.
-    if (!result) {
-        switch (result.error()) {
-        case CreateAccountError::EmptyName:
-            return std::unexpected(ImportAccountsError::EmptyName);
-
-        case CreateAccountError::InvalidCredential:
-            return std::unexpected(ImportAccountsError::InvalidCredential);
-
-        case CreateAccountError::AlreadyExists:
-            return std::unexpected(ImportAccountsError::AlreadyExists);
-
-        case CreateAccountError::StorageFailure:
-            return std::unexpected(ImportAccountsError::StorageFailure);
-        }
-
-        throw std::logic_error("Unhandled account creation error");
-    }
-
-    return {};
-}
 
 // EXPORT
 QByteArray AccountService::export_accounts_to_json() const {
