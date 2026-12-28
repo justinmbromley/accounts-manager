@@ -4,9 +4,6 @@
 #include "AccountValidator.h"
 #include "CredentialValidator.h"
 
-#include <qsystemsemaphore.h>
-#include <stdexcept>
-
 namespace core {
 
 // CONSTRUCTOR

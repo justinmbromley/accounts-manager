@@ -1,5 +1,7 @@
 #include "ImportPage.h"
 
+#include "AccountErrors.h"
+#include "AccountImporter.h"
 #include "AccountService.h"
 #include "ui_ImportPage.h"
 
@@ -12,6 +14,9 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
+
+#include <exception>
+#include <variant>
 
 namespace ui {
 
@@ -146,10 +151,8 @@ void ImportPage::import_accounts() {
         return;
     }
 
-    std::size_t account_count = 0;
-
     try {
-        std::vector<core::Account> accounts;
+        QByteArray data;
 
         {
             // Open the source without modifying its contents.
@@ -169,7 +172,7 @@ void ImportPage::import_accounts() {
             }
 
             // Read at most one byte beyond the import limit.
-            const QByteArray data = file.read(MAX_IMPORT_SIZE + 1);
+            data = file.read(MAX_IMPORT_SIZE + 1);
 
             // Check for errors during file reading.
             if (file.error() != QFileDevice::NoError) {
@@ -184,57 +187,50 @@ void ImportPage::import_accounts() {
 
                 return;
             }
-
-            file.close();
-
-            // Deserialise accounts using the selected format.
-            if (csv_selected) {
-                auto result = core::import_accounts_from_csv(data);
-
-                if (!result) {
-                    show_csv_error(result.error());
-
-                    return;
-                }
-
-                accounts = std::move(result.value());
-
-            } else {
-                auto result = core::import_accounts_from_json(data);
-
-                if (!result) {
-                    show_json_error(result.error());
-
-                    return;
-                }
-
-                accounts = std::move(result.value());
-            }
-        }
-
-        // A valid import document may contain no accounts.
-        if (accounts.empty()) {
-            QMessageBox::information(this, "No accounts to import", "The selected file does not contain any accounts.");
-
-            return;
         }
 
         // Require confirmation before modifying the vault.
-        if (!confirm_import(accounts.size())) {
+        if (!confirm_import()) {
             return;
         }
 
-        // Persist all imported accounts atomically.
-        const auto result = service_.import_accounts(accounts);
+        // Import accounts through the service.
+        if (csv_selected) {
+            const auto result = service_.import_accounts_from_csv(data);
 
-        if (!result) {
-            QMessageBox::warning(this, "Import failed", "Unable to import the accounts.");
+            if (!result) {
+                const auto& error = result.error();
 
-            return;
+                // Distinguish deserialisation and persistence errors.
+                if (const auto* csv_error = std::get_if<core::CsvImportError>(&error)) {
+
+                    show_csv_error(*csv_error);
+
+                } else {
+                    show_create_error(std::get<core::CreateAccountError>(error));
+                }
+
+                return;
+            }
+
+        } else {
+            const auto result = service_.import_accounts_from_json(data);
+
+            if (!result) {
+                const auto& error = result.error();
+
+                // Distinguish deserialisation and persistence errors.
+                if (const auto* json_error = std::get_if<core::JsonImportError>(&error)) {
+
+                    show_json_error(*json_error);
+
+                } else {
+                    show_create_error(std::get<core::CreateAccountError>(error));
+                }
+
+                return;
+            }
         }
-
-        // Preserve the account count for the success message.
-        account_count = accounts.size();
 
     } catch (const std::exception&) {
         QMessageBox::critical(this, "Import failed", "An unexpected error occurred while importing the accounts.");
@@ -245,23 +241,20 @@ void ImportPage::import_accounts() {
     // Reset the source after a successful import.
     ui_->sourceLineEdit->clear();
 
-    // Notify the application that its account list has changed.
+    // Notify the application that an import has completed.
     emit import_completed();
 
-    QMessageBox::information(
-        this, "Import successful",
-        QString{"Successfully imported %1 account(s)."}.arg(static_cast<qulonglong>(account_count)));
+    QMessageBox::information(this, "Import successful", "The import completed successfully.");
 }
 
-bool ImportPage::confirm_import(std::size_t account_count) {
+bool ImportPage::confirm_import() {
     QMessageBox confirmation{this};
 
     confirmation.setIcon(QMessageBox::Question);
     confirmation.setWindowTitle("Import accounts?");
     confirmation.setTextFormat(Qt::PlainText);
 
-    confirmation.setText(
-        QString{"Import %1 account(s) into the current vault?"}.arg(static_cast<qulonglong>(account_count)));
+    confirmation.setText("Import accounts from the selected file into the current vault?");
 
     confirmation.setInformativeText("Imported accounts will be added as new accounts.\n\n"
                                     "Existing accounts will not be modified or replaced. "
@@ -278,6 +271,33 @@ bool ImportPage::confirm_import(std::size_t account_count) {
     confirmation.exec();
 
     return confirmation.clickedButton() == import_button;
+}
+
+// ACCOUNT CREATION ERROR HANDLING
+void ImportPage::show_create_error(core::CreateAccountError error) {
+    QString message;
+
+    switch (error) {
+    case core::CreateAccountError::EmptyName:
+        message = "The file contains an empty account name.";
+        break;
+
+    case core::CreateAccountError::AlreadyExists:
+        message = "An imported account conflicts with an existing account.";
+        break;
+
+    case core::CreateAccountError::StorageFailure:
+        message = "Unable to store the imported accounts in the vault.";
+        break;
+
+    case core::CreateAccountError::InvalidCredential:
+        message = "The file contains invalid credential information.";
+        break;
+    }
+
+    message += "\n\nNo accounts were imported.";
+
+    QMessageBox::warning(this, "Import failed", message);
 }
 
 // JSON ERROR HANDLING

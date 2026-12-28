@@ -44,14 +44,14 @@ public:
      */
     [[nodiscard]] bool is_editing() const noexcept;
 
+    // ACCOUNT LIST MANAGEMENT
+    /** @brief Refreshes the account list using stored account summaries. */
+    void refresh_accounts();
+
 private:
     // ACCOUNT CREATION
     /** @brief Collects, creates and persists a new account. */
     void add_account();
-
-    // ACCOUNT LIST MANAGEMENT
-    /** @brief Refreshes the account list using stored account summaries. */
-    void refresh_accounts();
 
     /** @brief Restores account selection using its unique identifier. */
     void select_account(const core::AccountId& id);

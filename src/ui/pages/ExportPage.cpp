@@ -142,25 +142,22 @@ void ExportPage::export_accounts() {
     }
 
     try {
-        // Retrieve the complete accounts through the service.
-        const auto accounts = service_.list_accounts();
-
         QByteArray data;
 
-        // Serialise accounts into the selected format.
+        // Export accounts through the service.
         if (ui_->csvRadioButton->isChecked()) {
-            auto result = core::export_accounts_to_csv(accounts);
+            auto result = service_.export_accounts_to_csv();
 
-            if (!result.has_value()) {
+            if (!result) {
                 show_csv_error(result.error());
 
                 return;
             }
 
-            data = std::move(result.value());
+            data = std::move(*result);
 
         } else {
-            data = core::export_accounts_to_json(accounts);
+            data = service_.export_accounts_to_json();
         }
 
         // Persist the serialised account data.
