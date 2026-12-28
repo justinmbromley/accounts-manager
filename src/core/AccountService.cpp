@@ -1,5 +1,6 @@
 #include "AccountService.h"
 #include "Account.h"
+#include "AccountImporter.h"
 #include "AccountValidator.h"
 #include "CredentialValidator.h"
 
@@ -101,12 +102,44 @@ std::expected<void, DeleteAccountError> AccountService::delete_account(const Acc
 }
 
 // IMPORT
-std::expected<void, ImportFromJsonError> AccountService::import_accounts_from_json(const QByteArray&) {
-    return std::unexpected(ImportFromJsonError{CreateAccountError::StorageFailure});
+std::expected<void, ImportFromJsonError> AccountService::import_accounts_from_json(const QByteArray& data) {
+    // Deserialise the supplied JSON data.
+    const auto accounts = core::import_accounts_from_json(data);
+
+    // Propagate JSON deserialisation errors.
+    if (!accounts) {
+        return std::unexpected(ImportFromJsonError{accounts.error()});
+    }
+
+    // Validate and persist the deserialised accounts.
+    const auto result = create_accounts(*accounts);
+
+    // Propagate account creation errors.
+    if (!result) {
+        return std::unexpected(ImportFromJsonError{result.error()});
+    }
+
+    return {};
 }
 
-std::expected<void, ImportFromCsvError> AccountService::import_accounts_from_csv(const QByteArray&) {
-    return std::unexpected(ImportFromCsvError{CreateAccountError::StorageFailure});
+std::expected<void, ImportFromCsvError> AccountService::import_accounts_from_csv(const QByteArray& data) {
+    // Deserialise the supplied CSV data.
+    const auto accounts = core::import_accounts_from_csv(data);
+
+    // Propagate CSV deserialisation errors.
+    if (!accounts) {
+        return std::unexpected(ImportFromCsvError{accounts.error()});
+    }
+
+    // Validate and persist the deserialised accounts.
+    const auto result = create_accounts(*accounts);
+
+    // Propagate account creation errors.
+    if (!result) {
+        return std::unexpected(ImportFromCsvError{result.error()});
+    }
+
+    return {};
 }
 
 // EXPORT
