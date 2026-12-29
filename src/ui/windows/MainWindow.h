@@ -33,6 +33,9 @@ public:
     explicit MainWindow(core::AccountService& service, QWidget* parent = nullptr);
     ~MainWindow() override;
 
+signals:
+    void lock_requested();
+
 protected:
     /**
      * @brief Confirms closing when an account editing session is active.
@@ -50,6 +53,8 @@ private:
     AccountsPage* accounts_page_ = nullptr;
     ExportPage* export_page_ = nullptr;
     ImportPage* import_page_ = nullptr;
+
+    void request_lock();
 };
 
 } // namespace ui

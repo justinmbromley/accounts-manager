@@ -8,6 +8,7 @@
 #include <QAction>
 #include <QCloseEvent>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QToolButton>
@@ -73,6 +74,11 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
 
     connect(ui_->aboutButton, &QToolButton::clicked, this, &MainWindow::show_about);
 
+    // VAULT ACTIONS
+    ui_->lockVaultButton->setEnabled(true);
+
+    connect(ui_->lockVaultButton, &QPushButton::clicked, this, &MainWindow::request_lock);
+
     // INITIAL STATE
     ui_->applicationStack->setCurrentWidget(accounts_page_);
     ui_->accountsButton->setChecked(true);
@@ -107,5 +113,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 
     QMainWindow::closeEvent(event);
 }
+
+void MainWindow::request_lock() {}
 
 } // namespace ui

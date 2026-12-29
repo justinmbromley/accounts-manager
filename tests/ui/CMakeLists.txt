@@ -97,12 +97,3 @@ add_ui_test(test_import_page
     accounts_data
 )
 
-set_tests_properties(${target}
-    PROPERTIES
-        ENVIRONMENT
-            "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion"
-        ENVIRONMENT_MODIFICATION
-            "QT_QPA_PLATFORMTHEME=unset:"
-        TIMEOUT 15
-)
-
