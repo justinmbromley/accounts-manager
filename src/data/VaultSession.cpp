@@ -6,6 +6,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QScopeGuard>
+#include <QSqlQuery>
+#include <QVariant>
 
 #include <stdexcept>
 
@@ -183,7 +185,38 @@ bool VaultSession::exists() const { return QFile::exists(path_); }
 
 bool VaultSession::is_unlocked() const { return db_.isOpen(); }
 
-VaultInfo VaultSession::information() const { return {}; }
+VaultInfo VaultSession::information() const {
+    // Information retrieval requires an unlocked vault.
+    if (!is_unlocked()) {
+        throw std::logic_error("Vault is locked");
+    }
+
+    // Retrieve the installed SQLCipher version.
+    QSqlQuery query(db_);
+
+    if (!query.exec("PRAGMA cipher_version") || !query.next()) {
+        throw std::runtime_error("Failed to retrieve SQLCipher version");
+    }
+
+    const QString cipher_version = query.value(0).toString();
+
+    if (cipher_version.isEmpty()) {
+        throw std::runtime_error("Invalid SQLCipher version");
+    }
+
+    query.finish();
+
+    // Retrieve information about the underlying vault file.
+    const QFileInfo file_info(path_);
+
+    if (!file_info.exists() || !file_info.isFile()) {
+        throw std::runtime_error("Vault file is unavailable");
+    }
+
+    // Return non-secret vault metadata.
+    return VaultInfo{
+        .path = file_info.absoluteFilePath(), .cipher_version = cipher_version, .file_size_bytes = file_info.size()};
+}
 
 QSqlDatabase VaultSession::database() const {
     // Prevent access to the database while the vault is locked.
