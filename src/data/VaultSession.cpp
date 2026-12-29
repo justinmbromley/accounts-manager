@@ -1,5 +1,6 @@
 #include "VaultSession.h"
 #include "Database.h"
+#include "MasterPasswordValidator.h"
 
 #include <QDebug>
 #include <QFile>
@@ -84,7 +85,7 @@ std::expected<void, UnlockVaultError> VaultSession::unlock(const QString& master
 
     try {
         // Open and verify the encrypted database.
-        db_ = open_database(path_, master_password);
+        db_ = open_database(path_, master_password, DatabaseOpenMode::ReadWriteExisting);
 
         // Verify that the database contains the vault schema.
         const auto tables = db_.tables();
@@ -109,10 +110,63 @@ std::expected<void, UnlockVaultError> VaultSession::unlock(const QString& master
     return {};
 }
 
-std::expected<void, ChangeMasterPasswordError>
-VaultSession::change_master_password(const QString& /* current_password */, const QString& /* new_password */) {
+std::expected<void, ChangeMasterPasswordError> VaultSession::change_master_password(const QString& current_password,
+                                                                                    const QString& new_password) {
+    // Password changes require an authenticated vault.
+    if (!is_unlocked()) {
+        return std::unexpected(ChangeMasterPasswordError::VaultLocked);
+    }
 
-    return std::unexpected(ChangeMasterPasswordError::DatabaseError);
+    // Validate the supplied current password.
+    if (!core::is_valid_master_password(current_password)) {
+        return std::unexpected(ChangeMasterPasswordError::InvalidCurrentPassword);
+    }
+
+    // Validate the replacement password.
+    if (!core::is_valid_master_password(new_password)) {
+        return std::unexpected(ChangeMasterPasswordError::InvalidNewPassword);
+    }
+
+    // Reject unnecessary password changes.
+    if (current_password == new_password) {
+        return std::unexpected(ChangeMasterPasswordError::PasswordUnchanged);
+    }
+
+    // Authenticate the supplied current password.
+    try {
+        if (!verify_password(current_password)) {
+            return std::unexpected(ChangeMasterPasswordError::IncorrectCurrentPassword);
+        }
+
+    } catch (const std::runtime_error&) {
+        return std::unexpected(ChangeMasterPasswordError::DatabaseError);
+    }
+
+    // Re-encrypt the database using the replacement password.
+    try {
+        rekey_database(db_, new_password);
+
+    } catch (const std::runtime_error&) {
+        return std::unexpected(ChangeMasterPasswordError::RekeyFailed);
+    }
+
+    // Verify the resulting encryption state independently.
+    try {
+        // The replacement password must decrypt the vault.
+        if (!verify_password(new_password)) {
+            return std::unexpected(ChangeMasterPasswordError::VerificationFailed);
+        }
+
+        // The previous password must no longer decrypt the vault.
+        if (verify_password(current_password)) {
+            return std::unexpected(ChangeMasterPasswordError::VerificationFailed);
+        }
+
+    } catch (const std::runtime_error&) {
+        return std::unexpected(ChangeMasterPasswordError::VerificationFailed);
+    }
+
+    return {};
 }
 
 void VaultSession::lock() {
@@ -136,6 +190,30 @@ QSqlDatabase VaultSession::database() const {
 
     // Return a handle to the existing unlocked database connection.
     return db_;
+}
+
+// PRIVATE
+bool VaultSession::verify_password(const QString& password) const {
+    try {
+        // Open an independent read-only connection.
+        auto verification_db = open_database(path_, password, DatabaseOpenMode::ReadOnly);
+
+        // Release the temporary connection on every exit path.
+        const auto cleanup = qScopeGuard([&verification_db] { close_database(verification_db); });
+
+        // Verify that the decrypted database contains the vault schema.
+        const auto tables = verification_db.tables();
+
+        if (!tables.contains("accounts") || !tables.contains("credentials")) {
+            throw std::runtime_error("Invalid vault schema");
+        }
+
+        return true;
+
+    } catch (const DatabaseDecryptionError&) {
+        // The supplied password could not decrypt the vault.
+        return false;
+    }
 }
 
 } // namespace data
