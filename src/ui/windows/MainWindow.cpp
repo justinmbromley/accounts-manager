@@ -8,6 +8,7 @@
 #include <QAction>
 #include <QCloseEvent>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QToolButton>
@@ -73,6 +74,11 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
 
     connect(ui_->aboutButton, &QToolButton::clicked, this, &MainWindow::show_about);
 
+    // VAULT ACTIONS
+    ui_->lockVaultButton->setEnabled(true);
+
+    connect(ui_->lockVaultButton, &QPushButton::clicked, this, &MainWindow::request_lock);
+
     // INITIAL STATE
     ui_->applicationStack->setCurrentWidget(accounts_page_);
     ui_->accountsButton->setChecked(true);
@@ -106,6 +112,26 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     }
 
     QMainWindow::closeEvent(event);
+}
+
+// VAULT ACTIONS
+void MainWindow::request_lock() {
+    // Confirm before discarding an active editing session.
+    if (accounts_page_->is_editing()) {
+        const auto result =
+            QMessageBox::question(this, "Discard changes?", "Any unsaved changes will be lost. Lock the vault?",
+                                  QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
+
+        if (result != QMessageBox::Discard) {
+            return;
+        }
+    }
+
+    // Prevent repeated lock requests during the transition.
+    ui_->lockVaultButton->setEnabled(false);
+
+    // Request the application controller to lock the vault.
+    emit lock_requested();
 }
 
 } // namespace ui

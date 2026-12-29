@@ -7,7 +7,12 @@
 #include "UnlockVaultDialog.h"
 #include "VaultErrors.h"
 
+#include <QApplication>
 #include <QDialog>
+#include <QMessageBox>
+#include <QScopeGuard>
+
+#include <exception>
 
 namespace app {
 
@@ -17,7 +22,13 @@ ApplicationController::ApplicationController(const QString& vault_path, QObject*
     vault_(vault_path) {}
 
 // DESTRUCTOR
-ApplicationController::~ApplicationController() = default;
+ApplicationController::~ApplicationController() {
+    // Destroy the authenticated application components.
+    close_main_window();
+
+    // Close the encrypted database connection.
+    vault_.lock();
+}
 
 // APPLICATION LIFECYCLE
 bool ApplicationController::start() {
@@ -113,13 +124,47 @@ bool ApplicationController::unlock_vault() {
 }
 
 void ApplicationController::lock_vault() {
-    // TODO: Close and destroy the main window.
+    // Prevent locking an already locked or closing vault.
+    if (!window_ || !window_->isVisible() || !vault_.is_unlocked()) {
+        return;
+    }
 
-    // TODO: Destroy the account service and repository.
+    // Prevent temporary window closures from terminating the application.
+    const bool quit_on_last_window_closed = QApplication::quitOnLastWindowClosed();
 
-    // TODO: Lock the vault.
+    QApplication::setQuitOnLastWindowClosed(false);
 
-    // TODO: Return to the unlock dialog.
+    // Restore the original quit policy when the transition completes.
+    const auto restore_quit_policy = qScopeGuard(
+        [quit_on_last_window_closed] { QApplication::setQuitOnLastWindowClosed(quit_on_last_window_closed); });
+
+    // Destroy the authenticated window, service and repository.
+    close_main_window();
+
+    // Close and remove the encrypted database connection.
+    vault_.lock();
+
+    try {
+        // Require authentication before reconstructing the application.
+        if (!unlock_vault()) {
+            QApplication::quit();
+            return;
+        }
+
+        // Reconstruct the authenticated application.
+        open_main_window();
+
+    } catch (const std::exception&) {
+        // Destroy any partially reconstructed application components.
+        close_main_window();
+
+        // Ensure the vault does not remain unlocked after a failure.
+        vault_.lock();
+
+        QMessageBox::critical(nullptr, "Application error", "Unable to reopen the authenticated application.");
+
+        QApplication::quit();
+    }
 }
 
 // MAIN WINDOW LIFECYCLE
@@ -130,8 +175,14 @@ void ApplicationController::open_main_window() {
     // Construct the account service.
     service_ = std::make_unique<core::AccountService>(*repository_);
 
-    // Construct and display the main window.
+    // Construct the authenticated main window.
     window_ = std::make_unique<ui::MainWindow>(*service_);
+
+    // Defer locking until the originating window event has completed.
+    connect(window_.get(), &ui::MainWindow::lock_requested, this, &ApplicationController::lock_vault,
+            Qt::QueuedConnection);
+
+    // Display the authenticated application.
     window_->show();
 }
 

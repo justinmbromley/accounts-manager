@@ -269,6 +269,11 @@ private slots:
     void toggle_secrets_button_state_test();
     void credential_tab_order_test();
 
+    // Vault Locking
+    void lock_without_editing_test();
+    void lock_while_editing_test_data();
+    void lock_while_editing_test();
+
 private:
     QModelIndex find_account_index(const QString& value, int role = ui::AccountListModel::NameRole) const;
     std::optional<core::AccountId> select_account(const QString& value, int role = ui::AccountListModel::NameRole);
@@ -301,6 +306,7 @@ private:
     QStackedWidget* account_details_stack_ = nullptr;
     QWidget* edit_page_ = nullptr;
     QWidget* view_page_ = nullptr;
+    QPushButton* lock_vault_button_ = nullptr;
 };
 
 void AccountMainWindowTest::init() {
@@ -335,6 +341,7 @@ void AccountMainWindowTest::init() {
     save_account_button_ = window_->findChild<QPushButton*>("saveAccountButton");
     cancel_edit_button_ = window_->findChild<QPushButton*>("cancelEditButton");
     account_list_panel_ = window_->findChild<QWidget*>("accountListPanel");
+    lock_vault_button_ = window_->findChild<QPushButton*>("lockVaultButton");
 
     QVERIFY(account_list_view_);
     QVERIFY(account_name_label_);
@@ -349,6 +356,7 @@ void AccountMainWindowTest::init() {
     QVERIFY(account_list_panel_);
     QVERIFY(account_name_edit());
     QVERIFY(credential_list_editor());
+    QVERIFY(lock_vault_button_);
 
     account_list_model_ = qobject_cast<ui::AccountListModel*>(account_list_view_->model());
     QVERIFY(account_list_model_);
@@ -1160,6 +1168,87 @@ void AccountMainWindowTest::credential_tab_order_test() {
     for (qsizetype i = expected.size() - 1; i > 0; --i) {
         QTest::keyClick(expected.at(i), Qt::Key_Backtab, Qt::ShiftModifier);
         QTRY_COMPARE_WITH_TIMEOUT(QApplication::focusWidget(), expected.at(i - 1), 500);
+    }
+}
+
+// Vault locking
+void AccountMainWindowTest::lock_without_editing_test() {
+    window_->show();
+
+    QSignalSpy lock_spy(window_.get(), &ui::MainWindow::lock_requested);
+
+    QVERIFY(lock_spy.isValid());
+    QVERIFY(lock_vault_button_->isEnabled());
+
+    const auto result = run_modal_action([&]() { lock_vault_button_->click(); });
+
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+    QVERIFY(result.message_icons.isEmpty());
+
+    QCOMPARE(lock_spy.count(), 1);
+
+    // Prevent duplicate requests during the lock transition.
+    QVERIFY(!lock_vault_button_->isEnabled());
+
+    lock_vault_button_->click();
+
+    QCOMPARE(lock_spy.count(), 1);
+}
+
+void AccountMainWindowTest::lock_while_editing_test_data() {
+    QTest::addColumn<bool>("discard");
+
+    QTest::newRow("discard") << true;
+    QTest::newRow("cancel") << false;
+}
+
+void AccountMainWindowTest::lock_while_editing_test() {
+    QFETCH(bool, discard);
+
+    window_->show();
+
+    const auto id = select_gmail();
+    QVERIFY(id.has_value());
+
+    const auto original = service_->find_account_by_id(*id);
+    QVERIFY(original.has_value());
+
+    // Begin an editing session with unsaved changes.
+    edit_account_button_->click();
+    account_name_edit()->setText("Unsaved Gmail");
+
+    QVERIFY(is_editing());
+
+    QSignalSpy lock_spy(window_.get(), &ui::MainWindow::lock_requested);
+
+    QVERIFY(lock_spy.isValid());
+
+    // Request locking and interact with the confirmation.
+    const auto result = run_modal_action([&]() { lock_vault_button_->click(); },
+                                         {.message_button = discard ? QMessageBox::Discard : QMessageBox::Cancel});
+
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+
+    QCOMPARE(result.message_icons, QList<QMessageBox::Icon>{QMessageBox::Question});
+
+    // Locking must only be requested after confirmation.
+    QCOMPARE(lock_spy.count(), discard ? 1 : 0);
+
+    QCOMPARE(lock_vault_button_->isEnabled(), !discard);
+
+    // Unsaved changes must never be persisted by locking.
+    const auto stored = service_->find_account_by_id(*id);
+
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->name(), original->name());
+    QVERIFY(stored->credentials() == original->credentials());
+
+    // Cancelling must preserve the active editing session.
+    if (!discard) {
+        QVERIFY(window_->isVisible());
+        QVERIFY(is_editing());
+
+        QCOMPARE(account_editor_->account_name(), QString{"Unsaved Gmail"});
     }
 }
 
