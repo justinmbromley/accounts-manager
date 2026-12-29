@@ -91,6 +91,12 @@ private slots:
     // Additional resource management tests.
     void multiple_vault_sessions_test();
 
+    // Vault information.
+    void information_unlocked_test();
+    void information_locked_test();
+    void information_after_unlock_test();
+    void information_connection_test();
+
     // Database access.
     void database_unlocked_test();
     void database_locked_test();
@@ -924,6 +930,96 @@ void VaultSessionTest::multiple_vault_sessions_test() {
     first_session.lock();
 
     QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+}
+
+// VAULT INFORMATION
+void VaultSessionTest::information_unlocked_test() {
+    data::VaultSession session(path_);
+
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    const auto information = session.information();
+
+    const QFileInfo file_info(path_);
+
+    QCOMPARE(information.path, file_info.absoluteFilePath());
+
+    QVERIFY(!information.cipher_version.isEmpty());
+
+    QVERIFY(information.file_size_bytes > 0);
+
+    QCOMPARE(information.file_size_bytes, file_info.size());
+
+    // Verify the reported SQLCipher version independently.
+    auto db = session.database();
+
+    QSqlQuery query(db);
+
+    QVERIFY(query.exec("PRAGMA cipher_version"));
+    QVERIFY(query.next());
+
+    QCOMPARE(information.cipher_version, query.value(0).toString());
+}
+
+void VaultSessionTest::information_locked_test() {
+    QVERIFY_THROWS_NO_EXCEPTION(create_existing_vault());
+
+    data::VaultSession session(path_);
+
+    QVERIFY(!session.is_unlocked());
+
+    QVERIFY_THROWS_EXCEPTION(std::logic_error, static_cast<void>(session.information()));
+
+    QVERIFY(!session.is_unlocked());
+}
+
+void VaultSessionTest::information_after_unlock_test() {
+    data::VaultSession session(path_);
+
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    const auto initial_information = session.information();
+
+    session.lock();
+
+    // Information must be unavailable while locked.
+    QVERIFY_THROWS_EXCEPTION(std::logic_error, static_cast<void>(session.information()));
+
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
+
+    const auto reopened_information = session.information();
+
+    QCOMPARE(reopened_information.path, initial_information.path);
+
+    QCOMPARE(reopened_information.cipher_version, initial_information.cipher_version);
+
+    QCOMPARE(reopened_information.file_size_bytes, QFileInfo(path_).size());
+
+    QVERIFY(reopened_information.file_size_bytes > 0);
+}
+
+void VaultSessionTest::information_connection_test() {
+    data::VaultSession session(path_);
+
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    const auto connections = database_connections();
+
+    // Retrieve information repeatedly.
+    const auto first_information = session.information();
+    const auto second_information = session.information();
+
+    // Information retrieval must not create additional connections.
+    QCOMPARE(database_connections(), connections);
+
+    // The authenticated session must remain available.
+    QVERIFY(session.is_unlocked());
+
+    QCOMPARE(first_information.path, second_information.path);
+
+    QCOMPARE(first_information.cipher_version, second_information.cipher_version);
+
+    QCOMPARE(first_information.file_size_bytes, second_information.file_size_bytes);
 }
 
 // DATABASE ACCESS

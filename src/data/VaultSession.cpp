@@ -4,6 +4,7 @@
 
 #include <QDebug>
 #include <QFile>
+#include <QFileInfo>
 #include <QScopeGuard>
 
 #include <stdexcept>
@@ -181,6 +182,8 @@ void VaultSession::lock() {
 bool VaultSession::exists() const { return QFile::exists(path_); }
 
 bool VaultSession::is_unlocked() const { return db_.isOpen(); }
+
+VaultInfo VaultSession::information() const { return {}; }
 
 QSqlDatabase VaultSession::database() const {
     // Prevent access to the database while the vault is locked.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VaultErrors.h"
+#include "VaultInfo.h"
 
 #include <QSqlDatabase>
 #include <QString>
@@ -118,6 +119,15 @@ public:
      *         otherwise false.
      */
     [[nodiscard]] bool is_unlocked() const;
+
+    /**
+     * @brief Retrieves information about the unlocked vault.
+     *
+     * @return Vault location, SQLCipher version and database file size.
+     * @throws std::logic_error If the vault is locked.
+     * @throws std::runtime_error If information retrieval fails.
+     */
+    [[nodiscard]] VaultInfo information() const;
 
     /**
      * @brief Returns a handle to the unlocked vault's database connection.
