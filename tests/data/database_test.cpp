@@ -12,8 +12,9 @@
 #include <stdexcept>
 
 namespace {
-
 const QString TEST_MASTER_PASSWORD = QStringLiteral("test-master-password");
+const QString NEW_MASTER_PASSWORD = QStringLiteral("new-master-password");
+const QString INCORRECT_PASSWORD = QStringLiteral("incorrect-password");
 
 } // namespace
 
@@ -29,6 +30,11 @@ private slots:
     void open_database_working_test();
     void open_database_file_test();
     void open_database_fail_test();
+    void open_database_existing_test();
+    void open_database_missing_file_test_data();
+    void open_database_missing_file_test();
+    void open_database_read_only_test();
+    void open_database_read_only_incorrect_password_test();
 
     // Encryption.
     void open_database_sqlcipher_enabled_test();
@@ -39,6 +45,16 @@ private slots:
     void open_database_special_character_password_test();
     void open_database_without_key_test();
     void open_database_encrypted_file_test();
+
+    // Database rekeying.
+    void rekey_database_test_data();
+    void rekey_database_test();
+    void rekey_database_multiple_changes_test();
+    void rekey_database_invalid_password_test_data();
+    void rekey_database_invalid_password_test();
+    void rekey_database_closed_database_test();
+    void rekey_database_read_only_test();
+    void rekey_database_wal_mode_test();
 
     // Database closing.
     void close_database_test();
@@ -170,6 +186,151 @@ void DatabaseTest::open_database_fail_test() {
     QVERIFY_THROWS_EXCEPTION(std::runtime_error, data::open_database(path, TEST_MASTER_PASSWORD));
 }
 
+void DatabaseTest::open_database_existing_test() {
+    // Include characters that require escaping in a SQLite file URI.
+    const QString path = temporary_dir_->filePath("existing vault #100%.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    data::close_database(db);
+
+    // Reopen without permitting database creation.
+    db = data::open_database(path, TEST_MASTER_PASSWORD, data::DatabaseOpenMode::ReadWriteExisting);
+
+    QVERIFY(db.isOpen());
+    QVERIFY(db.isValid());
+
+    QVERIFY(db.tables().contains("accounts"));
+    QVERIFY(db.tables().contains("credentials"));
+
+    // Existing-only mode must still permit writes.
+    QSqlQuery query(db);
+
+    QVERIFY(query.exec(R"(
+        INSERT INTO accounts
+        VALUES ('acc_1', 'Alice', '2026-01-01', '2026-01-01')
+    )"));
+
+    QVERIFY(query.exec("SELECT COUNT(*) FROM accounts"));
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toInt(), 1);
+}
+
+void DatabaseTest::open_database_missing_file_test_data() {
+    QTest::addColumn<bool>("read_only");
+
+    QTest::newRow("read-write-existing") << false;
+    QTest::newRow("read-only") << true;
+}
+
+void DatabaseTest::open_database_missing_file_test() {
+    QFETCH(bool, read_only);
+
+    const QString path = temporary_dir_->filePath("missing.db");
+
+    const auto mode = read_only ? data::DatabaseOpenMode::ReadOnly : data::DatabaseOpenMode::ReadWriteExisting;
+
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    QVERIFY(!QFile::exists(path));
+
+    // Neither mode may create a missing database.
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, data::open_database(path, TEST_MASTER_PASSWORD, mode));
+
+    // Opening must not have created a database file.
+    QVERIFY(!QFile::exists(path));
+
+    // Failed opening must not leak a registered connection.
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+}
+
+void DatabaseTest::open_database_read_only_test() {
+    const QString path = temporary_dir_->filePath("database.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    {
+        QSqlQuery query(db);
+
+        QVERIFY(query.exec(R"(
+            INSERT INTO accounts
+            VALUES ('acc_1', 'Alice', '2026-01-01', '2026-01-01')
+        )"));
+    }
+
+    data::close_database(db);
+
+    // Reopen the encrypted database in read-only mode.
+    db = data::open_database(path, TEST_MASTER_PASSWORD, data::DatabaseOpenMode::ReadOnly);
+
+    QVERIFY(db.isOpen());
+
+    QSqlQuery query(db);
+
+    // Existing records must remain readable.
+    QVERIFY(query.exec("SELECT name FROM accounts"));
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"Alice"});
+
+    query.finish();
+
+    // Modification must be rejected.
+    QVERIFY(!query.exec(R"(
+        INSERT INTO accounts
+        VALUES ('acc_2', 'Bob', '2026-01-01', '2026-01-01')
+    )"));
+
+    QVERIFY(!query.exec(R"(
+        UPDATE accounts
+        SET name = 'Modified'
+        WHERE id = 'acc_1'
+    )"));
+
+    QVERIFY(!query.exec(R"(
+        DELETE FROM accounts
+        WHERE id = 'acc_1'
+    )"));
+
+    // Verify that the original contents remain unchanged.
+    QVERIFY(query.exec("SELECT name FROM accounts"));
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"Alice"});
+    QVERIFY(!query.next());
+}
+
+void DatabaseTest::open_database_read_only_incorrect_password_test() {
+    const QString path = temporary_dir_->filePath("database.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    data::close_database(db);
+
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    // Read-only connections must still require the correct password.
+    QVERIFY_THROWS_EXCEPTION(data::DatabaseDecryptionError,
+                             data::open_database(path, INCORRECT_PASSWORD, data::DatabaseOpenMode::ReadOnly));
+
+    // Failed verification must release its connection.
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+
+    // The existing encrypted database must remain accessible.
+    db = data::open_database(path, TEST_MASTER_PASSWORD, data::DatabaseOpenMode::ReadOnly);
+
+    QVERIFY(db.isOpen());
+    QVERIFY(db.tables().contains("accounts"));
+    QVERIFY(db.tables().contains("credentials"));
+}
+
 // Test that foreign key enforcement is enabled.
 void DatabaseTest::foreign_keys_enabled_test() {
     auto db = data::open_database(":memory:", TEST_MASTER_PASSWORD);
@@ -291,7 +452,7 @@ void DatabaseTest::open_database_incorrect_password_test() {
     const auto connection_count = QSqlDatabase::connectionNames().size();
 
     // An incorrect master password must be rejected.
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error, data::open_database(path, "incorrect-password"));
+    QVERIFY_THROWS_EXCEPTION(data::DatabaseDecryptionError, data::open_database(path, INCORRECT_PASSWORD));
 
     // A failed unlock must not leave a registered connection.
     QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
@@ -407,6 +568,332 @@ void DatabaseTest::open_database_encrypted_file_test() {
     QVERIFY(query.next());
 
     QCOMPARE(query.value(0).toString(), credential_value);
+}
+
+// DATABASE KEYRING
+void DatabaseTest::rekey_database_test_data() {
+    QTest::addColumn<QString>("new_password");
+
+    QTest::newRow("ordinary password") << NEW_MASTER_PASSWORD;
+
+    QTest::newRow("apostrophe") << QStringLiteral("new'password");
+
+    QTest::newRow("special characters") << QStringLiteral("password'\";!@#$%^&*");
+
+    QTest::newRow("unicode password") << QStringLiteral("password\u65E5\u672C\u8A9E");
+}
+
+void DatabaseTest::rekey_database_test() {
+    QFETCH(QString, new_password);
+
+    const QString path = temporary_dir_->filePath("database.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    {
+        QSqlQuery query(db);
+
+        // Populate the database before changing its encryption key.
+        QVERIFY(query.exec(R"(
+            INSERT INTO accounts
+            VALUES ('acc_1', 'Alice', '2026-01-01', '2026-01-02')
+        )"));
+
+        QVERIFY(query.exec(R"(
+            INSERT INTO credentials
+            VALUES ('cred_1', 'acc_1', 'email', 'user@example.com', 0)
+        )"));
+
+        QVERIFY(query.exec(R"(
+            INSERT INTO credentials
+            VALUES ('cred_2', 'acc_1', 'password', 'example-password', 1)
+        )"));
+    }
+
+    const QString original_connection = db.connectionName();
+
+    // Change the database encryption password.
+    QVERIFY_THROWS_NO_EXCEPTION(data::rekey_database(db, new_password));
+
+    // Rekeying must preserve the active database connection.
+    QVERIFY(db.isOpen());
+    QCOMPARE(db.connectionName(), original_connection);
+
+    {
+        QSqlQuery query(db);
+
+        // The current connection must remain usable after rekeying.
+        QVERIFY(query.exec("SELECT COUNT(*) FROM credentials"));
+        QVERIFY(query.next());
+
+        QCOMPARE(query.value(0).toInt(), 2);
+
+        query.finish();
+
+        // New writes must also use the replacement encryption key.
+        QVERIFY(query.exec(R"(
+            INSERT INTO accounts
+            VALUES ('acc_2', 'Bob', '2026-01-03', '2026-01-03')
+        )"));
+    }
+
+    // Release the decrypted connection.
+    data::close_database(db);
+
+    const auto connection_count = QSqlDatabase::connectionNames().size();
+
+    // The previous password must no longer decrypt the database.
+    QVERIFY_THROWS_EXCEPTION(
+        data::DatabaseDecryptionError,
+        data::open_database(path, TEST_MASTER_PASSWORD, data::DatabaseOpenMode::ReadWriteExisting));
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+
+    // The replacement password must decrypt the database.
+    db = data::open_database(path, new_password, data::DatabaseOpenMode::ReadWriteExisting);
+
+    QVERIFY(db.isOpen());
+
+    // The database schema must remain intact.
+    QVERIFY(db.tables().contains("accounts"));
+    QVERIFY(db.tables().contains("credentials"));
+
+    QSqlQuery query(db);
+
+    // Verify the original account fields.
+    QVERIFY(query.exec(R"(
+        SELECT id, name, created_at, updated_at
+        FROM accounts
+        WHERE id = 'acc_1'
+    )"));
+
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"acc_1"});
+    QCOMPARE(query.value(1).toString(), QString{"Alice"});
+    QCOMPARE(query.value(2).toString(), QString{"2026-01-01"});
+    QCOMPARE(query.value(3).toString(), QString{"2026-01-02"});
+
+    QVERIFY(!query.next());
+
+    // Verify that writes performed after rekeying were preserved.
+    QVERIFY(query.exec(R"(
+        SELECT name
+        FROM accounts
+        WHERE id = 'acc_2'
+    )"));
+
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toString(), QString{"Bob"});
+    QVERIFY(!query.next());
+
+    // Verify credential identity, type, value and position.
+    QVERIFY(query.exec(R"(
+        SELECT id, account_id, type, value, position
+        FROM credentials
+        ORDER BY position
+    )"));
+
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"cred_1"});
+    QCOMPARE(query.value(1).toString(), QString{"acc_1"});
+    QCOMPARE(query.value(2).toString(), QString{"email"});
+    QCOMPARE(query.value(3).toString(), QString{"user@example.com"});
+    QCOMPARE(query.value(4).toInt(), 0);
+
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"cred_2"});
+    QCOMPARE(query.value(1).toString(), QString{"acc_1"});
+    QCOMPARE(query.value(2).toString(), QString{"password"});
+    QCOMPARE(query.value(3).toString(), QString{"example-password"});
+    QCOMPARE(query.value(4).toInt(), 1);
+
+    QVERIFY(!query.next());
+
+    query.finish();
+
+    // Verify the structural integrity of the re-encrypted database.
+    QVERIFY(query.exec("PRAGMA integrity_check"));
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"ok"});
+    QVERIFY(!query.next());
+
+    query.finish();
+
+    // Verify that the database remains encrypted on disk.
+    QFile file(path);
+
+    QVERIFY(file.open(QIODevice::ReadOnly));
+
+    const QByteArray contents = file.readAll();
+
+    QVERIFY(!contents.isEmpty());
+    QVERIFY(!contents.startsWith("SQLite format 3"));
+    QVERIFY(!contents.contains("example-password"));
+    QVERIFY(!contents.contains("user@example.com"));
+}
+
+void DatabaseTest::rekey_database_multiple_changes_test() {
+    const QString path = temporary_dir_->filePath("database.db");
+
+    const QString final_password = QStringLiteral("final-master-password");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    // Perform multiple password changes.
+    QVERIFY_THROWS_NO_EXCEPTION(data::rekey_database(db, NEW_MASTER_PASSWORD));
+
+    QVERIFY_THROWS_NO_EXCEPTION(data::rekey_database(db, final_password));
+
+    data::close_database(db);
+
+    // Neither previous password may decrypt the database.
+    QVERIFY_THROWS_EXCEPTION(data::DatabaseDecryptionError, data::open_database(path, TEST_MASTER_PASSWORD));
+
+    QVERIFY_THROWS_EXCEPTION(data::DatabaseDecryptionError, data::open_database(path, NEW_MASTER_PASSWORD));
+
+    // Only the latest password should work.
+    db = data::open_database(path, final_password);
+
+    QVERIFY(db.isOpen());
+    QVERIFY(db.tables().contains("accounts"));
+    QVERIFY(db.tables().contains("credentials"));
+}
+
+void DatabaseTest::rekey_database_invalid_password_test_data() {
+    QTest::addColumn<QString>("invalid_password");
+
+    QTest::newRow("empty password") << QString{};
+
+    QString null_character_password = QStringLiteral("password");
+
+    null_character_password.append(QChar(u'\0'));
+    null_character_password.append(QStringLiteral("suffix"));
+
+    QTest::newRow("embedded null character") << null_character_password;
+
+    QTest::newRow("raw key syntax") << QStringLiteral("x'0123456789abcdef'");
+
+    QTest::newRow("uppercase raw key syntax") << QStringLiteral("X'0123456789abcdef'");
+}
+
+void DatabaseTest::rekey_database_invalid_password_test() {
+    QFETCH(QString, invalid_password);
+
+    const QString path = temporary_dir_->filePath("database.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    {
+        QSqlQuery query(db);
+
+        QVERIFY(query.exec(R"(
+            INSERT INTO accounts
+            VALUES ('acc_1', 'Alice', '2026-01-01', '2026-01-01')
+        )"));
+    }
+
+    // Invalid passwords must be rejected before rekeying.
+    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, data::rekey_database(db, invalid_password));
+
+    QVERIFY(db.isOpen());
+
+    data::close_database(db);
+
+    // The original password must remain valid.
+    db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(db.isOpen());
+
+    // Existing data must remain intact.
+    QSqlQuery query(db);
+
+    QVERIFY(query.exec("SELECT name FROM accounts"));
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"Alice"});
+    QVERIFY(!query.next());
+}
+
+void DatabaseTest::rekey_database_closed_database_test() {
+    QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString());
+
+    QVERIFY(!db.isOpen());
+
+    // Rekeying requires an open database.
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, data::rekey_database(db, NEW_MASTER_PASSWORD));
+
+    QVERIFY(!db.isOpen());
+}
+
+void DatabaseTest::rekey_database_read_only_test() {
+    const QString path = temporary_dir_->filePath("database.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    data::close_database(db);
+
+    db = data::open_database(path, TEST_MASTER_PASSWORD, data::DatabaseOpenMode::ReadOnly);
+
+    QVERIFY(db.isOpen());
+
+    // Rekeying must not be permitted on read-only connections.
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, data::rekey_database(db, NEW_MASTER_PASSWORD));
+
+    data::close_database(db);
+
+    // The replacement password must not have been applied.
+    QVERIFY_THROWS_EXCEPTION(data::DatabaseDecryptionError, data::open_database(path, NEW_MASTER_PASSWORD));
+
+    // The original password must still work.
+    db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(db.isOpen());
+    QVERIFY(db.tables().contains("accounts"));
+}
+
+void DatabaseTest::rekey_database_wal_mode_test() {
+    const QString path = temporary_dir_->filePath("database.db");
+
+    auto db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(data::initialise_schema(db));
+
+    {
+        QSqlQuery query(db);
+
+        // Enable write-ahead logging.
+        QVERIFY(query.exec("PRAGMA journal_mode = WAL"));
+        QVERIFY(query.next());
+
+        QCOMPARE(query.value(0).toString().toLower(), QString{"wal"});
+    }
+
+    // Our initial implementation does not support WAL rekeying.
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, data::rekey_database(db, NEW_MASTER_PASSWORD));
+
+    data::close_database(db);
+
+    // The replacement password must not decrypt the database.
+    QVERIFY_THROWS_EXCEPTION(data::DatabaseDecryptionError, data::open_database(path, NEW_MASTER_PASSWORD));
+
+    // The original password must remain valid.
+    db = data::open_database(path, TEST_MASTER_PASSWORD);
+
+    QVERIFY(db.isOpen());
+    QVERIFY(db.tables().contains("accounts"));
+    QVERIFY(db.tables().contains("credentials"));
 }
 
 void DatabaseTest::initialise_schema_closed_database_test() {

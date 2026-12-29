@@ -18,6 +18,10 @@ add_library(accounts_ui STATIC
     pages/ImportPage.cpp
     pages/ImportPage.ui
 
+    pages/SecurityPage.h
+    pages/SecurityPage.cpp
+    pages/SecurityPage.ui
+
     # MODELS
     model/AccountListModel.h
     model/AccountListModel.cpp
@@ -39,6 +43,10 @@ add_library(accounts_ui STATIC
     widgets/AccountEditor.h
     widgets/AccountEditor.cpp
     widgets/AccountEditor.ui
+
+    widgets/ChangeMasterPasswordEditor.h
+    widgets/ChangeMasterPasswordEditor.cpp
+    widgets/ChangeMasterPasswordEditor.ui
 
     widgets/CredentialEditor.h
     widgets/CredentialEditor.cpp

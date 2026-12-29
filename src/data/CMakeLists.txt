@@ -7,6 +7,7 @@ add_library(accounts_data
     SqliteAccountRepository.h
     VaultSession.cpp
     VaultSession.h
+    VaultInfo.h
 )
 
 target_link_libraries(accounts_data
