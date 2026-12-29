@@ -180,7 +180,65 @@ bool initialise_schema(QSqlDatabase& db) {
     return true;
 }
 
-void rekey_database(QSqlDatabase& db, const QString& new_master_password) {}
+void rekey_database(QSqlDatabase& db, const QString& new_master_password) {
+    // Validate the replacement master password.
+    if (!core::is_valid_master_password(new_master_password)) {
+        throw std::invalid_argument("Invalid new master password");
+    }
+
+    // Rekeying requires an open database connection.
+    if (!db.isOpen()) {
+        throw std::runtime_error("Database is not open");
+    }
+
+    // Rekeying requires a writable database connection.
+    if (db.connectOptions().contains("QSQLITE_OPEN_READONLY")) {
+        throw std::runtime_error("Database is read-only");
+    }
+
+    QSqlQuery query(db);
+
+    // Verify that SQLCipher is available.
+    if (!query.exec("PRAGMA cipher_version") || !query.next() || query.value(0).toString().isEmpty()) {
+        throw std::runtime_error("SQLCipher is not available");
+    }
+
+    query.finish();
+
+    // Determine the current database journal mode.
+    if (!query.exec("PRAGMA journal_mode") || !query.next()) {
+        throw std::runtime_error("Failed to determine database journal mode");
+    }
+
+    const QString journal_mode = query.value(0).toString().toLower();
+
+    query.finish();
+
+    // Restrict rekeying to persistent rollback journal modes.
+    if (journal_mode != "delete" && journal_mode != "truncate" && journal_mode != "persist") {
+        throw std::runtime_error("Unsupported journal mode for rekeying");
+    }
+
+    // Re-encrypt the database using the replacement master password.
+    if (!query.exec("PRAGMA rekey = '" + escape_password(new_master_password) + "'")) {
+        throw std::runtime_error("Failed to change database encryption key");
+    }
+
+    // Check the result reported by SQLCipher.
+    if (!query.next() || query.value(0).toString() != "ok") {
+        throw std::runtime_error("Database rekeying did not report success");
+    }
+
+    // Complete the statement and check for deferred errors.
+    while (query.next()) {
+    }
+
+    if (query.lastError().isValid()) {
+        throw std::runtime_error("Failed to complete database rekeying");
+    }
+
+    query.finish();
+}
 
 void close_database(QSqlDatabase& db) {
     const QString connection_name = db.connectionName();

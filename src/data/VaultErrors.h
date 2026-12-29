@@ -16,4 +16,15 @@ enum class UnlockVaultError {
     DatabaseError
 };
 
+enum class ChangeMasterPasswordError {
+    VaultLocked,
+    InvalidCurrentPassword,
+    IncorrectCurrentPassword,
+    InvalidNewPassword,
+    PasswordUnchanged,
+    DatabaseError,
+    RekeyFailed,
+    VerificationFailed
+};
+
 } // namespace data

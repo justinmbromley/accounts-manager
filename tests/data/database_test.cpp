@@ -570,7 +570,7 @@ void DatabaseTest::open_database_encrypted_file_test() {
     QCOMPARE(query.value(0).toString(), credential_value);
 }
 
-// DATABASE KEYRING
+// DATABASE REKEYING
 void DatabaseTest::rekey_database_test_data() {
     QTest::addColumn<QString>("new_password");
 

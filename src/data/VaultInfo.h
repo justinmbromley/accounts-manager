@@ -14,7 +14,7 @@ namespace data {
 struct VaultInfo {
     QString path;
     QString cipher_version;
-    qint64 file_size_bytes;
+    qint64 file_size_bytes = 0;
 };
 
 } // namespace data

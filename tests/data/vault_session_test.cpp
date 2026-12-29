@@ -5,6 +5,7 @@
 #include <QScopeGuard>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -14,7 +15,21 @@
 namespace {
 
 const QString TEST_MASTER_PASSWORD = QStringLiteral("test-master-password");
+
+const QString NEW_MASTER_PASSWORD = QStringLiteral("new-master-password");
+
 const QString INCORRECT_PASSWORD = QStringLiteral("incorrect-password");
+
+const QString FINAL_MASTER_PASSWORD = QStringLiteral("final-master-password");
+
+// Returns registered database connections in a stable order.
+QStringList database_connections() {
+    auto connections = QSqlDatabase::connectionNames();
+
+    connections.sort();
+
+    return connections;
+}
 
 } // namespace
 
@@ -41,6 +56,18 @@ private slots:
     void unlock_vault_test();
     void unlock_incorrect_password_test();
     void unlock_nonexistent_vault_test();
+
+    // Master password changes.
+    void change_master_password_test();
+    void change_master_password_locked_test();
+
+    void change_master_password_invalid_input_test_data();
+    void change_master_password_invalid_input_test();
+
+    void change_master_password_preserves_data_test();
+    void change_master_password_multiple_changes_test();
+    void change_master_password_connection_cleanup_test();
+    void change_master_password_rekey_failure_test();
 
     // Vault locking.
     void lock_vault_test();
@@ -256,6 +283,385 @@ void VaultSessionTest::unlock_nonexistent_vault_test() {
     QVERIFY(!QFile::exists(path_));
 
     QCOMPARE(QSqlDatabase::connectionNames().size(), connection_count);
+}
+
+// MASTER PASSWORD CHANGES
+
+void VaultSessionTest::change_master_password_test() {
+    data::VaultSession session(path_);
+
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    // Change the password of an existing unlocked vault.
+    const auto result = session.change_master_password(TEST_MASTER_PASSWORD, NEW_MASTER_PASSWORD);
+
+    QVERIFY(result.has_value());
+
+    // Password changes must preserve the authenticated session.
+    QVERIFY(session.is_unlocked());
+    QVERIFY(session.exists());
+
+    {
+        auto db = session.database();
+
+        QVERIFY(db.isOpen());
+        QVERIFY(db.tables().contains("accounts"));
+        QVERIFY(db.tables().contains("credentials"));
+    }
+
+    session.lock();
+
+    QVERIFY(!session.is_unlocked());
+
+    // The previous password must no longer unlock the vault.
+    const auto old_password_result = session.unlock(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!old_password_result);
+
+    QCOMPARE(old_password_result.error(), data::UnlockVaultError::DecryptionFailed);
+
+    QVERIFY(!session.is_unlocked());
+
+    // The replacement password must unlock the vault.
+    QVERIFY(session.unlock(NEW_MASTER_PASSWORD).has_value());
+
+    QVERIFY(session.is_unlocked());
+}
+
+void VaultSessionTest::change_master_password_locked_test() {
+    QVERIFY_THROWS_NO_EXCEPTION(create_existing_vault());
+
+    data::VaultSession session(path_);
+
+    const auto connections = database_connections();
+
+    QVERIFY(!session.is_unlocked());
+
+    const auto result = session.change_master_password(TEST_MASTER_PASSWORD, NEW_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+
+    QCOMPARE(result.error(), data::ChangeMasterPasswordError::VaultLocked);
+
+    // The operation must not unlock the vault.
+    QVERIFY(!session.is_unlocked());
+
+    // No temporary database connections should remain.
+    QCOMPARE(database_connections(), connections);
+
+    // The original password must remain valid.
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
+}
+
+void VaultSessionTest::change_master_password_invalid_input_test_data() {
+    using Error = data::ChangeMasterPasswordError;
+
+    QTest::addColumn<QString>("current_password");
+    QTest::addColumn<QString>("new_password");
+    QTest::addColumn<Error>("expected_error");
+
+    QTest::newRow("incorrect current password")
+        << INCORRECT_PASSWORD << NEW_MASTER_PASSWORD << Error::IncorrectCurrentPassword;
+
+    QTest::newRow("empty current password") << QString{} << NEW_MASTER_PASSWORD << Error::InvalidCurrentPassword;
+
+    QTest::newRow("empty new password") << TEST_MASTER_PASSWORD << QString{} << Error::InvalidNewPassword;
+
+    QTest::newRow("unchanged password") << TEST_MASTER_PASSWORD << TEST_MASTER_PASSWORD << Error::PasswordUnchanged;
+
+    QString null_character_password = QStringLiteral("password");
+
+    null_character_password.append(QChar(u'\0'));
+    null_character_password.append(QStringLiteral("suffix"));
+
+    QTest::newRow("null character in current password")
+        << null_character_password << NEW_MASTER_PASSWORD << Error::InvalidCurrentPassword;
+
+    QTest::newRow("null character in new password")
+        << TEST_MASTER_PASSWORD << null_character_password << Error::InvalidNewPassword;
+
+    QTest::newRow("raw key syntax") << TEST_MASTER_PASSWORD << QStringLiteral("x'0123456789abcdef'")
+                                    << Error::InvalidNewPassword;
+}
+
+void VaultSessionTest::change_master_password_invalid_input_test() {
+    QFETCH(QString, current_password);
+    QFETCH(QString, new_password);
+
+    QFETCH(data::ChangeMasterPasswordError, expected_error);
+
+    data::VaultSession session(path_);
+
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    const auto connections = database_connections();
+
+    const auto result = session.change_master_password(current_password, new_password);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), expected_error);
+
+    // Rejected inputs must not terminate the authenticated session.
+    QVERIFY(session.is_unlocked());
+
+    // Password verification must not leak a connection.
+    QCOMPARE(database_connections(), connections);
+
+    session.lock();
+
+    // The original encryption password must remain valid.
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
+
+    QVERIFY(session.is_unlocked());
+}
+
+void VaultSessionTest::change_master_password_preserves_data_test() {
+    data::VaultSession session(path_);
+
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    {
+        auto db = session.database();
+
+        QSqlQuery query(db);
+
+        // Populate the vault before changing its password.
+        QVERIFY(query.exec(R"(
+            INSERT INTO accounts
+            VALUES (
+                'acc_1',
+                'Alice',
+                '2026-01-01',
+                '2026-01-02'
+            )
+        )"));
+
+        QVERIFY(query.exec(R"(
+            INSERT INTO credentials
+            VALUES (
+                'cred_1',
+                'acc_1',
+                'email',
+                'user@example.com',
+                0
+            )
+        )"));
+
+        QVERIFY(query.exec(R"(
+            INSERT INTO credentials
+            VALUES (
+                'cred_2',
+                'acc_1',
+                'password',
+                'example-password',
+                1
+            )
+        )"));
+    }
+
+    // All external queries have now been released.
+    QVERIFY(session.change_master_password(TEST_MASTER_PASSWORD, NEW_MASTER_PASSWORD).has_value());
+
+    // Reopen the vault using its replacement password.
+    session.lock();
+
+    QVERIFY(session.unlock(NEW_MASTER_PASSWORD).has_value());
+
+    auto db = session.database();
+
+    QSqlQuery query(db);
+
+    // Verify the account fields.
+    QVERIFY(query.exec(R"(
+        SELECT id, name, created_at, updated_at
+        FROM accounts
+    )"));
+
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"acc_1"});
+    QCOMPARE(query.value(1).toString(), QString{"Alice"});
+    QCOMPARE(query.value(2).toString(), QString{"2026-01-01"});
+    QCOMPARE(query.value(3).toString(), QString{"2026-01-02"});
+
+    QVERIFY(!query.next());
+
+    // Verify the stored credentials and their positions.
+    QVERIFY(query.exec(R"(
+        SELECT id, account_id, type, value, position
+        FROM credentials
+        ORDER BY position
+    )"));
+
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"cred_1"});
+    QCOMPARE(query.value(1).toString(), QString{"acc_1"});
+    QCOMPARE(query.value(2).toString(), QString{"email"});
+    QCOMPARE(query.value(3).toString(), QString{"user@example.com"});
+    QCOMPARE(query.value(4).toInt(), 0);
+
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"cred_2"});
+    QCOMPARE(query.value(1).toString(), QString{"acc_1"});
+    QCOMPARE(query.value(2).toString(), QString{"password"});
+    QCOMPARE(query.value(3).toString(), QString{"example-password"});
+    QCOMPARE(query.value(4).toInt(), 1);
+
+    QVERIFY(!query.next());
+}
+
+void VaultSessionTest::change_master_password_multiple_changes_test() {
+    data::VaultSession session(path_);
+
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    // Perform the first password change.
+    QVERIFY(session.change_master_password(TEST_MASTER_PASSWORD, NEW_MASTER_PASSWORD).has_value());
+
+    // The original password must no longer authorise changes.
+    const auto rejected_result = session.change_master_password(TEST_MASTER_PASSWORD, FINAL_MASTER_PASSWORD);
+
+    QVERIFY(!rejected_result);
+
+    QCOMPARE(rejected_result.error(), data::ChangeMasterPasswordError::IncorrectCurrentPassword);
+
+    // The replacement password must authorise further changes.
+    QVERIFY(session.change_master_password(NEW_MASTER_PASSWORD, FINAL_MASTER_PASSWORD).has_value());
+
+    session.lock();
+
+    // Neither previous password should unlock the vault.
+    const auto first_result = session.unlock(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!first_result);
+
+    QCOMPARE(first_result.error(), data::UnlockVaultError::DecryptionFailed);
+
+    const auto second_result = session.unlock(NEW_MASTER_PASSWORD);
+
+    QVERIFY(!second_result);
+
+    QCOMPARE(second_result.error(), data::UnlockVaultError::DecryptionFailed);
+
+    // Only the latest password must remain valid.
+    QVERIFY(session.unlock(FINAL_MASTER_PASSWORD).has_value());
+
+    QVERIFY(session.is_unlocked());
+}
+
+void VaultSessionTest::change_master_password_connection_cleanup_test() {
+    const auto initial_connections = database_connections();
+
+    {
+        data::VaultSession session(path_);
+
+        QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+        const auto active_connections = database_connections();
+
+        QCOMPARE(active_connections.size(), initial_connections.size() + 1);
+
+        // Simulate the shared handle held by SqliteAccountRepository.
+        auto db = session.database();
+
+        const QString connection_name = db.connectionName();
+
+        // A failed verification must not leak its temporary connection.
+        const auto rejected_result = session.change_master_password(INCORRECT_PASSWORD, NEW_MASTER_PASSWORD);
+
+        QVERIFY(!rejected_result);
+
+        QCOMPARE(rejected_result.error(), data::ChangeMasterPasswordError::IncorrectCurrentPassword);
+
+        QCOMPARE(database_connections(), active_connections);
+
+        // A successful password change must also release its
+        // temporary verification connections.
+        QVERIFY(session.change_master_password(TEST_MASTER_PASSWORD, NEW_MASTER_PASSWORD).has_value());
+
+        QCOMPARE(database_connections(), active_connections);
+
+        // Existing external handles must remain usable.
+        QVERIFY(db.isOpen());
+
+        QCOMPARE(db.connectionName(), connection_name);
+
+        {
+            QSqlQuery query(db);
+
+            QVERIFY(query.exec(R"(
+                INSERT INTO accounts
+                VALUES (
+                    'acc_1',
+                    'Alice',
+                    '2026-01-01',
+                    '2026-01-01'
+                )
+            )"));
+        }
+    }
+
+    // Session destruction must release the original connection.
+    QCOMPARE(database_connections(), initial_connections);
+
+    // Verify that writes through the shared handle were preserved.
+    data::VaultSession session(path_);
+
+    QVERIFY(session.unlock(NEW_MASTER_PASSWORD).has_value());
+
+    auto db = session.database();
+
+    QSqlQuery query(db);
+
+    QVERIFY(query.exec("SELECT name FROM accounts"));
+    QVERIFY(query.next());
+
+    QCOMPARE(query.value(0).toString(), QString{"Alice"});
+    QVERIFY(!query.next());
+}
+
+void VaultSessionTest::change_master_password_rekey_failure_test() {
+    data::VaultSession session(path_);
+
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    {
+        auto db = session.database();
+
+        QSqlQuery query(db);
+
+        // Enable an unsupported journal mode.
+        QVERIFY(query.exec("PRAGMA journal_mode = WAL"));
+        QVERIFY(query.next());
+
+        QCOMPARE(query.value(0).toString().toLower(), QString{"wal"});
+    }
+
+    const auto connections = database_connections();
+
+    const auto result = session.change_master_password(TEST_MASTER_PASSWORD, NEW_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+
+    QCOMPARE(result.error(), data::ChangeMasterPasswordError::RekeyFailed);
+
+    // Temporary verification connections must be released.
+    QCOMPARE(database_connections(), connections);
+
+    // Follow the required cleanup behaviour after a rekey failure.
+    session.lock();
+
+    // This particular failure occurs before re-encryption begins.
+    const auto new_password_result = session.unlock(NEW_MASTER_PASSWORD);
+
+    QVERIFY(!new_password_result);
+
+    QCOMPARE(new_password_result.error(), data::UnlockVaultError::DecryptionFailed);
+
+    // The original password must remain valid.
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
 }
 
 // VAULT LOCKING

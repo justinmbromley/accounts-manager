@@ -73,6 +73,28 @@ public:
     std::expected<void, UnlockVaultError> unlock(const QString& master_password);
 
     /**
+     * @brief Changes the master password of an unlocked vault.
+     *
+     * Verifies the current password before re-encrypting the
+     * database using the replacement password.
+     *
+     * The caller must prevent concurrent database access and
+     * ensure that no transactions or queries are active.
+     *
+     * If rekeying or subsequent verification fails, the caller
+     * must release external database handles and lock the vault
+     * before performing further database operations.
+     *
+     * @param current_password The existing master password.
+     * @param new_password The replacement master password.
+     * @return Success, or a ChangeMasterPasswordError describing
+     *         the failure.
+     */
+    [[nodiscard]]
+    std::expected<void, ChangeMasterPasswordError> change_master_password(const QString& current_password,
+                                                                          const QString& new_password);
+
+    /**
      * @brief Locks the vault and releases its database connection.
      *
      * Does not delete or modify the stored vault contents.
@@ -110,6 +132,8 @@ public:
     [[nodiscard]] QSqlDatabase database() const;
 
 private:
+    bool verify_password(const QString& password) const;
+
     QString path_;    ///< File path of the vault database.
     QSqlDatabase db_; ///< Database connection owned by the session.
 };

@@ -109,6 +109,12 @@ std::expected<void, UnlockVaultError> VaultSession::unlock(const QString& master
     return {};
 }
 
+std::expected<void, ChangeMasterPasswordError>
+VaultSession::change_master_password(const QString& /* current_password */, const QString& /* new_password */) {
+
+    return std::unexpected(ChangeMasterPasswordError::DatabaseError);
+}
+
 void VaultSession::lock() {
     // Locking an already locked vault has no effect.
     if (!db_.isValid()) {
