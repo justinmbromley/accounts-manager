@@ -19,6 +19,7 @@ namespace ui {
 class AccountsPage;
 class ExportPage;
 class ImportPage;
+class SecurityPage;
 
 /**
  * @brief Application shell for the unlocked vault.
@@ -35,6 +36,7 @@ public:
 
 signals:
     void lock_requested();
+    void change_master_password_requested();
 
 protected:
     /**
@@ -49,12 +51,14 @@ private:
 
     std::unique_ptr<Ui::MainWindow> ui_;
 
+    void request_lock();
+    void show_security_page();
+
     // Owned through Qt's parent-child ownership.
     AccountsPage* accounts_page_ = nullptr;
     ExportPage* export_page_ = nullptr;
     ImportPage* import_page_ = nullptr;
-
-    void request_lock();
+    SecurityPage* security_page_ = nullptr;
 };
 
 } // namespace ui

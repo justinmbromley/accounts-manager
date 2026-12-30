@@ -3,6 +3,7 @@
 #include "AccountsPage.h"
 #include "ExportPage.h"
 #include "ImportPage.h"
+#include "SecurityPage.h"
 #include "ui_MainWindow.h"
 
 #include <QAction>
@@ -26,10 +27,12 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     accounts_page_ = new AccountsPage(service, ui_->applicationStack);
     import_page_ = new ImportPage(service, ui_->applicationStack);
     export_page_ = new ExportPage(service, ui_->applicationStack);
+    security_page_ = new SecurityPage(ui_->applicationStack);
 
     ui_->applicationStack->addWidget(accounts_page_);
     ui_->applicationStack->addWidget(import_page_);
     ui_->applicationStack->addWidget(export_page_);
+    ui_->applicationStack->addWidget(security_page_);
 
     // APPLICATION NAVIGATION
     connect(ui_->accountsButton, &QToolButton::clicked, this,
@@ -133,5 +136,7 @@ void MainWindow::request_lock() {
     // Request the application controller to lock the vault.
     emit lock_requested();
 }
+
+void MainWindow::show_security_page() {}
 
 } // namespace ui
