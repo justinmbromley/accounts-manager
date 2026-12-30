@@ -3,8 +3,10 @@
 #include "VaultErrors.h"
 #include "VaultInfo.h"
 
+#include <QLockFile>
 #include <QSqlDatabase>
 #include <QString>
+#include <memory>
 
 #include <expected>
 
@@ -142,9 +144,25 @@ public:
     [[nodiscard]] QSqlDatabase database() const;
 
 private:
+    /**
+     * @brief Acquires exclusive access to the vault file.
+     *
+     * Resolves alternative paths to the same vault and attempts
+     * to acquire its filesystem lock without waiting.
+     *
+     * @return NoError on success, or a QLockFile error
+     *         describing why exclusive access could not be acquired.
+     */
+    [[nodiscard]]
+    QLockFile::LockError acquire_vault_lock();
+
     bool verify_password(const QString& password) const;
 
-    QString path_;    ///< File path of the vault database.
+    QString path_; ///< File path of the vault database.
+
+    /// Exclusive filesystem lock held throughout an unlocked session.
+    std::unique_ptr<QLockFile> vault_lock_;
+
     QSqlDatabase db_; ///< Database connection owned by the session.
 };
 

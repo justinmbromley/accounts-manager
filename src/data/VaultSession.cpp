@@ -3,6 +3,7 @@
 #include "MasterPasswordValidator.h"
 
 #include <QDebug>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QScopeGuard>
@@ -12,6 +13,46 @@
 #include <stdexcept>
 
 namespace data {
+
+namespace {
+
+QString normalise_vault_path(const QString& path) {
+    if (path.isEmpty() || path == ":memory:") {
+        return {};
+    }
+
+    const QFileInfo file_info(path);
+
+    // Resolve existing files, including symbolic links.
+    const QString canonical_path = file_info.canonicalFilePath();
+
+    if (!canonical_path.isEmpty()) {
+        return canonical_path;
+    }
+
+    // Reject unresolved existing files and dangling symbolic links.
+    if (file_info.exists() || file_info.isSymLink()) {
+        return {};
+    }
+
+    // A new vault does not yet have a canonical file path.
+    // Resolve its parent directory instead.
+    const QFileInfo parent_info(file_info.absolutePath());
+
+    if (!parent_info.isDir()) {
+        return {};
+    }
+
+    const QString canonical_parent = parent_info.canonicalFilePath();
+
+    if (canonical_parent.isEmpty() || file_info.fileName().isEmpty()) {
+        return {};
+    }
+
+    return QDir(canonical_parent).filePath(file_info.fileName());
+}
+
+} // namespace
 
 VaultSession::VaultSession(const QString& path) :
     path_(path) {}
@@ -29,6 +70,25 @@ std::expected<void, CreateVaultError> VaultSession::create(const QString& master
         return std::unexpected(CreateVaultError::DatabaseError);
     }
 
+    // Acquire exclusive access before creating the vault.
+    const auto lock_error = acquire_vault_lock();
+
+    if (lock_error == QLockFile::LockFailedError) {
+        return std::unexpected(CreateVaultError::VaultInUse);
+    }
+
+    if (lock_error != QLockFile::NoError) {
+        return std::unexpected(CreateVaultError::DatabaseError);
+    }
+
+    // Release exclusive access if creation fails.
+    auto release_on_failure = qScopeGuard([this] { lock(); });
+
+    // Recheck existence after acquiring exclusive access.
+    if (exists()) {
+        return std::unexpected(CreateVaultError::AlreadyExists);
+    }
+
     // Reserve a new file without overwriting an existing one.
     QFile file(path_);
 
@@ -42,9 +102,11 @@ std::expected<void, CreateVaultError> VaultSession::create(const QString& master
 
     file.close();
 
-    // Remove the incomplete vault if creation fails.
-    auto cleanup = qScopeGuard([this] {
-        lock();
+    // Remove the incomplete vault while exclusive access is held.
+    auto remove_on_failure = qScopeGuard([this] {
+        if (db_.isValid()) {
+            close_database(db_);
+        }
 
         if (!QFile::remove(path_)) {
             qWarning() << "Failed to remove incomplete vault";
@@ -67,8 +129,9 @@ std::expected<void, CreateVaultError> VaultSession::create(const QString& master
         return std::unexpected(CreateVaultError::DatabaseError);
     }
 
-    // Creation succeeded. Preserve the file and connection.
-    cleanup.dismiss();
+    // Preserve the file, connection and exclusive vault lock.
+    remove_on_failure.dismiss();
+    release_on_failure.dismiss();
 
     return {};
 }
@@ -79,12 +142,29 @@ std::expected<void, UnlockVaultError> VaultSession::unlock(const QString& master
         return std::unexpected(UnlockVaultError::AlreadyUnlocked);
     }
 
-    // Unlocking must not intentionally create a new vault.
+    // Unlocking must not create a new vault.
     if (!exists()) {
         return std::unexpected(UnlockVaultError::NotFound);
     }
 
+    // Acquire exclusive access before opening the database.
+    const auto lock_error = acquire_vault_lock();
+
+    if (lock_error == QLockFile::LockFailedError) {
+        return std::unexpected(UnlockVaultError::VaultInUse);
+    }
+
+    if (lock_error != QLockFile::NoError) {
+        return std::unexpected(UnlockVaultError::DatabaseError);
+    }
+
+    // Release database resources and exclusive access on failure.
     auto cleanup = qScopeGuard([this] { lock(); });
+
+    // Recheck existence after acquiring exclusive access.
+    if (!exists()) {
+        return std::unexpected(UnlockVaultError::NotFound);
+    }
 
     try {
         // Open and verify the encrypted database.
@@ -107,7 +187,7 @@ std::expected<void, UnlockVaultError> VaultSession::unlock(const QString& master
         return std::unexpected(UnlockVaultError::DatabaseError);
     }
 
-    // Unlock succeeded. Preserve the open connection.
+    // Preserve the connection and exclusive vault lock.
     cleanup.dismiss();
 
     return {};
@@ -173,12 +253,13 @@ std::expected<void, ChangeMasterPasswordError> VaultSession::change_master_passw
 }
 
 void VaultSession::lock() {
-    // Locking an already locked vault has no effect.
-    if (!db_.isValid()) {
-        return;
+    // Close the encrypted database connection first.
+    if (db_.isValid()) {
+        close_database(db_);
     }
 
-    close_database(db_);
+    // Release exclusive access after closing the database.
+    vault_lock_.reset();
 }
 
 bool VaultSession::exists() const { return QFile::exists(path_); }
@@ -229,6 +310,39 @@ QSqlDatabase VaultSession::database() const {
 }
 
 // PRIVATE
+QLockFile::LockError VaultSession::acquire_vault_lock() {
+    // Prevent recursively acquiring an existing session lock.
+    if (vault_lock_) {
+        return QLockFile::LockFailedError;
+    }
+
+    // Resolve the vault path before determining its lock filename.
+    const QString normalised_path = normalise_vault_path(path_);
+
+    if (normalised_path.isEmpty()) {
+        return QLockFile::UnknownError;
+    }
+
+    // Construct a lock associated with this specific vault.
+    auto lock_file = std::make_unique<QLockFile>(normalised_path + ".lock");
+
+    // Vaults may remain unlocked for extended periods.
+    lock_file->setStaleLockTime(0);
+
+    // Reject concurrent access without blocking the application.
+    if (!lock_file->tryLock(0)) {
+        return lock_file->error();
+    }
+
+    // Use the same resolved path for subsequent database operations.
+    path_ = normalised_path;
+
+    // Transfer ownership of the acquired lock to the session.
+    vault_lock_ = std::move(lock_file);
+
+    return QLockFile::NoError;
+}
+
 bool VaultSession::verify_password(const QString& password) const {
     try {
         // Open an independent read-only connection.
