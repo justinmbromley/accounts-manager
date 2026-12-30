@@ -37,59 +37,10 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     // APPLICATION NAVIGATION
     ui_->securityButton->setEnabled(true);
 
-    connect(ui_->accountsButton, &QToolButton::clicked, this, [this]() {
-        security_page_->reset();
-
-        ui_->applicationStack->setCurrentWidget(accounts_page_);
-    });
-
-    connect(ui_->securityButton, &QToolButton::clicked, this, &MainWindow::show_security_page);
-
-    connect(ui_->importButton, &QToolButton::clicked, this, [this]() {
-        // Prevent navigation during an active editing session.
-        if (accounts_page_->is_editing()) {
-            ui_->accountsButton->setChecked(true);
-
-            QMessageBox::information(this, "Account editing in progress",
-                                     "Save or cancel your account changes before switching pages.");
-
-            return;
-        }
-
-        security_page_->reset();
-
-        ui_->applicationStack->setCurrentWidget(import_page_);
-    });
-
-    connect(ui_->exportButton, &QToolButton::clicked, this, [this]() {
-        // Prevent navigation during an active editing session.
-        if (accounts_page_->is_editing()) {
-            ui_->accountsButton->setChecked(true);
-
-            QMessageBox::information(this, "Account editing in progress",
-                                     "Save or cancel your account changes before switching pages.");
-
-            return;
-        }
-
-        security_page_->reset();
-
-        ui_->applicationStack->setCurrentWidget(export_page_);
-    });
-
-    connect(ui_->exportButton, &QToolButton::clicked, this, [this]() {
-        // Prevent navigation during an active editing session.
-        if (accounts_page_->is_editing()) {
-            ui_->accountsButton->setChecked(true);
-
-            QMessageBox::information(this, "Account editing in progress",
-                                     "Save or cancel your account changes before switching pages.");
-
-            return;
-        }
-
-        ui_->applicationStack->setCurrentWidget(export_page_);
-    });
+    connect(ui_->accountsButton, &QToolButton::clicked, this, [this] { switch_page(accounts_page_); });
+    connect(ui_->securityButton, &QToolButton::clicked, this, [this] { switch_page(security_page_); });
+    connect(ui_->importButton, &QToolButton::clicked, this, [this] { switch_page(import_page_); });
+    connect(ui_->exportButton, &QToolButton::clicked, this, [this] { switch_page(export_page_); });
 
     // PAGE SYNCHRONISATION
     connect(import_page_, &ImportPage::import_completed, accounts_page_, &AccountsPage::refresh_accounts);
@@ -172,9 +123,9 @@ void MainWindow::request_lock() {
 }
 
 // APPLICATION NAVIGATION
-void MainWindow::show_security_page() {
-    // Prevent navigation during an active editing session.
-    if (accounts_page_->is_editing()) {
+void MainWindow::switch_page(QWidget* page) {
+    // Prevent navigation away from an active account editing session.
+    if (page != accounts_page_ && accounts_page_->is_editing()) {
         ui_->accountsButton->setChecked(true);
 
         QMessageBox::information(this, "Account editing in progress",
@@ -183,7 +134,12 @@ void MainWindow::show_security_page() {
         return;
     }
 
-    ui_->applicationStack->setCurrentWidget(security_page_);
+    // Clear sensitive input when navigating away from Security.
+    if (page != security_page_) {
+        security_page_->reset();
+    }
+
+    ui_->applicationStack->setCurrentWidget(page);
 }
 
 } // namespace ui

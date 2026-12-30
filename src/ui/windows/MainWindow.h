@@ -46,13 +46,16 @@ protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:
-    /** @brief Displays information about the application. */
+    // APPLICATION INFORMATION
     void show_about();
 
-    std::unique_ptr<Ui::MainWindow> ui_;
+    // APPLICATION NAVIGATION
+    void switch_page(QWidget* page);
 
+    // VAULT ACTIONS
     void request_lock();
-    void show_security_page();
+
+    std::unique_ptr<Ui::MainWindow> ui_;
 
     // Owned through Qt's parent-child ownership.
     AccountsPage* accounts_page_ = nullptr;
