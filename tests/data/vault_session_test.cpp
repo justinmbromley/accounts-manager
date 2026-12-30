@@ -2,6 +2,7 @@
 #include "VaultSession.h"
 
 #include <QFile>
+#include <QLockFile>
 #include <QScopeGuard>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -101,6 +102,17 @@ private slots:
     void database_unlocked_test();
     void database_locked_test();
     void database_after_lock_test();
+
+    // Exclusive vault access.
+    void vault_exclusive_access_test();
+    void vault_lock_released_after_lock_test();
+    void vault_lock_released_after_destruction_test();
+    void vault_lock_released_after_failed_unlock_test();
+    void vault_lock_released_after_failed_creation_test();
+    void create_vault_in_use_test();
+    void unlock_vault_in_use_test();
+    void password_change_preserves_vault_lock_test();
+    void vault_exclusive_access_alias_path_test();
 
 private:
     void create_existing_vault();
@@ -1085,6 +1097,304 @@ void VaultSessionTest::database_after_lock_test() {
 
     // Database access must be rejected after locking.
     QVERIFY_THROWS_EXCEPTION(std::logic_error, static_cast<void>(session.database()));
+}
+
+// EXCLUSIVE VAULT ACCESS
+
+void VaultSessionTest::vault_exclusive_access_test() {
+    data::VaultSession first_session(path_);
+    data::VaultSession second_session(path_);
+
+    QVERIFY(first_session.create(TEST_MASTER_PASSWORD).has_value());
+
+    const auto connections = QSqlDatabase::connectionNames().size();
+
+    // A second session must not unlock the same vault.
+    const auto result = second_session.unlock(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::VaultInUse);
+
+    // The original session must remain authenticated.
+    QVERIFY(first_session.is_unlocked());
+    QVERIFY(!second_session.is_unlocked());
+
+    // Rejecting access must not leak a database connection.
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connections);
+
+    // Locking the rejected session must not release the owner's lock.
+    second_session.lock();
+
+    const auto retry = second_session.unlock(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!retry);
+    QCOMPARE(retry.error(), data::UnlockVaultError::VaultInUse);
+
+    // The original database connection must remain usable.
+    auto db = first_session.database();
+
+    QSqlQuery query(db);
+
+    QVERIFY(query.exec("SELECT COUNT(*) FROM accounts"));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toInt(), 0);
+}
+
+void VaultSessionTest::vault_lock_released_after_lock_test() {
+    data::VaultSession first_session(path_);
+    data::VaultSession second_session(path_);
+
+    QVERIFY(first_session.create(TEST_MASTER_PASSWORD).has_value());
+
+    // Confirm that exclusive access has been acquired.
+    const auto result = second_session.unlock(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::VaultInUse);
+
+    // End the original authenticated session.
+    first_session.lock();
+
+    QVERIFY(!first_session.is_unlocked());
+
+    // Another session must now be able to unlock the vault.
+    QVERIFY(second_session.unlock(TEST_MASTER_PASSWORD).has_value());
+
+    QVERIFY(second_session.is_unlocked());
+
+    // The original session must now be denied access.
+    const auto retry = first_session.unlock(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!retry);
+    QCOMPARE(retry.error(), data::UnlockVaultError::VaultInUse);
+}
+
+void VaultSessionTest::vault_lock_released_after_destruction_test() {
+    const auto connections = QSqlDatabase::connectionNames().size();
+
+    data::VaultSession second_session(path_);
+
+    {
+        data::VaultSession first_session(path_);
+
+        QVERIFY(first_session.create(TEST_MASTER_PASSWORD).has_value());
+
+        const auto result = second_session.unlock(TEST_MASTER_PASSWORD);
+
+        QVERIFY(!result);
+        QCOMPARE(result.error(), data::UnlockVaultError::VaultInUse);
+    }
+
+    // Destruction must release both the connection and vault lock.
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connections);
+
+    QVERIFY(second_session.unlock(TEST_MASTER_PASSWORD).has_value());
+
+    QVERIFY(second_session.is_unlocked());
+}
+
+void VaultSessionTest::vault_lock_released_after_failed_unlock_test() {
+    QVERIFY_THROWS_NO_EXCEPTION(create_existing_vault());
+
+    data::VaultSession first_session(path_);
+    data::VaultSession second_session(path_);
+
+    const auto connections = QSqlDatabase::connectionNames().size();
+
+    // Attempt authentication using an incorrect password.
+    const auto result = first_session.unlock(INCORRECT_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::DecryptionFailed);
+
+    QVERIFY(!first_session.is_unlocked());
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connections);
+
+    // A failed unlock must not retain exclusive access.
+    QVERIFY(second_session.unlock(TEST_MASTER_PASSWORD).has_value());
+
+    QVERIFY(second_session.is_unlocked());
+
+    // Cleaning up the failed session must not affect the new owner.
+    first_session.lock();
+
+    QLockFile probe(path_ + ".lock");
+    probe.setStaleLockTime(0);
+
+    QVERIFY(!probe.tryLock(0));
+    QCOMPARE(probe.error(), QLockFile::LockFailedError);
+}
+
+void VaultSessionTest::vault_lock_released_after_failed_creation_test() {
+    data::VaultSession first_session(path_);
+    data::VaultSession second_session(path_);
+
+    const auto connections = QSqlDatabase::connectionNames().size();
+
+    // Attempt to create a vault with an invalid password.
+    const auto result = first_session.create(QString{});
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::CreateVaultError::InvalidPassword);
+
+    QVERIFY(!first_session.exists());
+    QVERIFY(!first_session.is_unlocked());
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connections);
+
+    // Failed creation must not leave a lock file behind.
+    QVERIFY(!QFile::exists(path_ + ".lock"));
+
+    // Another session must be able to create the vault.
+    QVERIFY(second_session.create(TEST_MASTER_PASSWORD).has_value());
+
+    QVERIFY(second_session.is_unlocked());
+    QVERIFY(QFile::exists(path_ + ".lock"));
+
+    second_session.lock();
+
+    QVERIFY(!QFile::exists(path_ + ".lock"));
+}
+
+void VaultSessionTest::create_vault_in_use_test() {
+    QLockFile external_lock(path_ + ".lock");
+
+    external_lock.setStaleLockTime(0);
+
+    QVERIFY(external_lock.tryLock(0));
+
+    data::VaultSession session(path_);
+
+    const auto connections = QSqlDatabase::connectionNames().size();
+
+    // The vault does not exist, but another instance owns its lock.
+    QVERIFY(!session.exists());
+
+    const auto result = session.create(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::CreateVaultError::VaultInUse);
+
+    // No database should have been created.
+    QVERIFY(!session.exists());
+    QVERIFY(!session.is_unlocked());
+    QVERIFY(!QFile::exists(path_));
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connections);
+
+    // Release the independently acquired lock.
+    external_lock.unlock();
+
+    // Creation must now succeed.
+    QVERIFY(session.create(TEST_MASTER_PASSWORD).has_value());
+
+    QVERIFY(session.exists());
+    QVERIFY(session.is_unlocked());
+}
+
+void VaultSessionTest::unlock_vault_in_use_test() {
+    QVERIFY_THROWS_NO_EXCEPTION(create_existing_vault());
+
+    QLockFile external_lock(path_ + ".lock");
+
+    external_lock.setStaleLockTime(0);
+
+    QVERIFY(external_lock.tryLock(0));
+
+    data::VaultSession session(path_);
+
+    const auto connections = QSqlDatabase::connectionNames().size();
+
+    // Another instance owns the vault lock.
+    const auto result = session.unlock(TEST_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::VaultInUse);
+
+    QVERIFY(session.exists());
+    QVERIFY(!session.is_unlocked());
+
+    // Access must be rejected without opening another connection.
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connections);
+
+    // Releasing the external lock must permit authentication.
+    external_lock.unlock();
+
+    QVERIFY(session.unlock(TEST_MASTER_PASSWORD).has_value());
+
+    QVERIFY(session.is_unlocked());
+}
+
+void VaultSessionTest::password_change_preserves_vault_lock_test() {
+    data::VaultSession first_session(path_);
+    data::VaultSession second_session(path_);
+
+    QVERIFY(first_session.create(TEST_MASTER_PASSWORD).has_value());
+
+    const auto connections = QSqlDatabase::connectionNames().size();
+
+    // Change the password while retaining the authenticated session.
+    QVERIFY(first_session.change_master_password(TEST_MASTER_PASSWORD, NEW_MASTER_PASSWORD).has_value());
+
+    QVERIFY(first_session.is_unlocked());
+
+    QCOMPARE(QSqlDatabase::connectionNames().size(), connections);
+
+    // A password change must not release exclusive vault access.
+    const auto result = second_session.unlock(NEW_MASTER_PASSWORD);
+
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::VaultInUse);
+
+    QVERIFY(!second_session.is_unlocked());
+
+    // Confirm that the filesystem lock remains held.
+    QLockFile probe(path_ + ".lock");
+
+    probe.setStaleLockTime(0);
+
+    QVERIFY(!probe.tryLock(0));
+    QCOMPARE(probe.error(), QLockFile::LockFailedError);
+
+    // End the authenticated session.
+    first_session.lock();
+
+    // Exclusive access can now transfer to the second session.
+    QVERIFY(second_session.unlock(NEW_MASTER_PASSWORD).has_value());
+
+    QVERIFY(second_session.is_unlocked());
+}
+
+void VaultSessionTest::vault_exclusive_access_alias_path_test() {
+    data::VaultSession first_session(path_);
+
+    QVERIFY(first_session.create(TEST_MASTER_PASSWORD).has_value());
+
+    const QString alias_path = temporary_dir_->filePath("alias.db");
+
+    // Create a symbolic link to the existing vault on Unix.
+#ifndef Q_OS_UNIX
+    QSKIP("This test requires Unix symbolic link semantics.");
+#endif
+
+    QVERIFY(QFile::link(path_, alias_path));
+
+    data::VaultSession second_session(alias_path);
+
+    const auto result = second_session.unlock(TEST_MASTER_PASSWORD);
+
+    // Alternative paths must not bypass exclusive access.
+    QVERIFY(!result);
+    QCOMPARE(result.error(), data::UnlockVaultError::VaultInUse);
+
+    QVERIFY(first_session.is_unlocked());
+    QVERIFY(!second_session.is_unlocked());
+
+    first_session.lock();
+
+    // The alias must become accessible when ownership is released.
+    QVERIFY(second_session.unlock(TEST_MASTER_PASSWORD).has_value());
 }
 
 QTEST_GUILESS_MAIN(VaultSessionTest)
