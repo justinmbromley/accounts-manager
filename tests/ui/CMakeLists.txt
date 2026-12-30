@@ -97,3 +97,8 @@ add_ui_test(test_import_page
     accounts_data
 )
 
+add_ui_test(
+    test_security_page
+    pages/security_page_test.cpp
+)
+
