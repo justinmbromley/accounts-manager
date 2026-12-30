@@ -68,6 +68,23 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     ui_->statusbar->showMessage("Local encrypted vault");
 }
 
+// VAULT INFORMATION
+void MainWindow::set_vault_information(const QString& path, const QString& cipher_version, qint64 file_size_bytes) {
+
+    security_page_->set_vault_information(path, cipher_version, file_size_bytes);
+}
+
+// MASTER PASSWORD CHANGES
+bool MainWindow::is_changing_master_password() const { return security_page_->is_editing(); }
+
+QString MainWindow::current_master_password() const { return security_page_->current_password(); }
+
+QString MainWindow::new_master_password() const { return security_page_->new_password(); }
+
+void MainWindow::show_password_change_error(const QString& message) { security_page_->show_error(message); }
+
+void MainWindow::reset_password_change() { security_page_->reset(); }
+
 MainWindow::~MainWindow() = default;
 
 // APPLICATION INFORMATION
