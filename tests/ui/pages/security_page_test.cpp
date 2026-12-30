@@ -84,8 +84,6 @@ private:
 void SecurityPageTest::init() {
     page_ = std::make_unique<ui::SecurityPage>();
 
-    password_stack_ = page_->findChild<QStackedWidget*>("masterPasswordStack");
-
     overview_page_ = page_->findChild<QWidget*>("overviewPage");
 
     change_password_page_ = page_->findChild<QWidget*>("changePasswordPage");

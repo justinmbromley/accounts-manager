@@ -30,7 +30,7 @@ SecurityPage::SecurityPage(QWidget* parent) :
 SecurityPage::~SecurityPage() = default;
 
 // PASSWORD CHANGE STATE
-bool SecurityPage::is_editing() const { return ui_->masterPasswordStack->currentWidget() == ui_->changePasswordPage; }
+bool SecurityPage::is_editing() const { return !ui_->changePasswordPage->isHidden(); }
 
 QString SecurityPage::current_password() const { return ui_->currentPasswordEdit->text(); }
 
@@ -56,7 +56,8 @@ void SecurityPage::reset() {
     show_error({});
 
     // Return to the master password overview.
-    ui_->masterPasswordStack->setCurrentWidget(ui_->overviewPage);
+    ui_->changePasswordPage->hide();
+    ui_->overviewPage->show();
 }
 
 // PASSWORD CHANGE ACTIONS
@@ -69,7 +70,9 @@ void SecurityPage::begin_password_change() {
     clear_password_fields();
     show_error({});
 
-    ui_->masterPasswordStack->setCurrentWidget(ui_->changePasswordPage);
+    // Replace the overview with the password change form.
+    ui_->overviewPage->hide();
+    ui_->changePasswordPage->show();
 
     ui_->currentPasswordEdit->setFocus();
 }

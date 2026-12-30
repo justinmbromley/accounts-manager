@@ -45,147 +45,159 @@
             <!-- MASTER PASSWORD -->
             <item>
                 <widget class="QGroupBox" name="masterPasswordGroup">
+                    <property name="sizePolicy">
+                        <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+                            <horstretch>0</horstretch>
+                            <verstretch>0</verstretch>
+                        </sizepolicy>
+                    </property>
                     <property name="title">
                         <string>Master password</string>
                     </property>
                     <layout class="QVBoxLayout" name="masterPasswordLayout">
+                        <!-- OVERVIEW -->
                         <item>
-                            <widget class="QStackedWidget" name="masterPasswordStack">
-                                <property name="currentIndex">
-                                    <number>0</number>
+                            <widget class="QWidget" name="overviewPage">
+                                <layout class="QVBoxLayout" name="overviewLayout">
+                                    <item>
+                                        <widget class="QLabel" name="passwordDescriptionLabel">
+                                            <property name="text">
+                                                <string>Change the password used to encrypt and unlock your vault.</string>
+                                            </property>
+                                            <property name="wordWrap">
+                                                <bool>true</bool>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item alignment="Qt::AlignmentFlag::AlignLeft">
+                                        <widget class="QPushButton" name="changeMasterPasswordButton">
+                                            <property name="sizePolicy">
+                                                <sizepolicy hsizetype="Maximum" vsizetype="Fixed">
+                                                    <horstretch>0</horstretch>
+                                                    <verstretch>0</verstretch>
+                                                </sizepolicy>
+                                            </property>
+                                            <property name="text">
+                                                <string>Change master password</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                </layout>
+                            </widget>
+                        </item>
+                        <!-- PASSWORD CHANGE FORM -->
+                        <item>
+                            <widget class="QWidget" name="changePasswordPage">
+                                <property name="visible">
+                                    <bool>false</bool>
                                 </property>
-                                <!-- OVERVIEW -->
-                                <widget class="QWidget" name="overviewPage">
-                                    <layout class="QVBoxLayout" name="overviewLayout">
-                                        <item>
-                                            <widget class="QLabel" name="passwordDescriptionLabel">
-                                                <property name="text">
-                                                    <string>Change the password used to encrypt and unlock your vault.</string>
-                                                </property>
-                                                <property name="wordWrap">
-                                                    <bool>true</bool>
-                                                </property>
-                                            </widget>
-                                        </item>
-                                        <item>
-                                            <widget class="QPushButton" name="changeMasterPasswordButton">
-                                                <property name="text">
-                                                    <string>Change master password</string>
-                                                </property>
-                                            </widget>
-                                        </item>
-                                    </layout>
-                                </widget>
-                                <!-- PASSWORD CHANGE FORM -->
-                                <widget class="QWidget" name="changePasswordPage">
-                                    <layout class="QVBoxLayout" name="changePasswordLayout">
-                                        <item>
-                                            <widget class="QLabel" name="currentPasswordLabel">
-                                                <property name="text">
-                                                    <string>Current master password</string>
-                                                </property>
-                                                <property name="buddy">
-                                                    <cstring>currentPasswordEdit</cstring>
-                                                </property>
-                                            </widget>
-                                        </item>
-                                        <item>
-                                            <widget class="ui::SecretEdit" name="currentPasswordEdit">
-                                                <property name="echoMode">
-                                                    <enum>QLineEdit::EchoMode::Password</enum>
-                                                </property>
-                                            </widget>
-                                        </item>
-                                        <item>
-                                            <widget class="QLabel" name="newPasswordLabel">
-                                                <property name="text">
-                                                    <string>New master password</string>
-                                                </property>
-                                                <property name="buddy">
-                                                    <cstring>newPasswordEdit</cstring>
-                                                </property>
-                                            </widget>
-                                        </item>
-                                        <item>
-                                            <widget class="ui::SecretEdit" name="newPasswordEdit">
-                                                <property name="echoMode">
-                                                    <enum>QLineEdit::EchoMode::Password</enum>
-                                                </property>
-                                            </widget>
-                                        </item>
-                                        <item>
-                                            <widget class="QLabel" name="confirmationLabel">
-                                                <property name="text">
-                                                    <string>Confirm new master password</string>
-                                                </property>
-                                                <property name="buddy">
-                                                    <cstring>confirmationEdit</cstring>
-                                                </property>
-                                            </widget>
-                                        </item>
-                                        <item>
-                                            <widget class="ui::SecretEdit" name="confirmationEdit">
-                                                <property name="echoMode">
-                                                    <enum>QLineEdit::EchoMode::Password</enum>
-                                                </property>
-                                            </widget>
-                                        </item>
-                                        <!-- PASSWORD ERROR -->
-                                        <item>
-                                            <widget class="QLabel" name="passwordErrorLabel">
-                                                <property name="visible">
-                                                    <bool>false</bool>
-                                                </property>
-                                                <property name="textFormat">
-                                                    <enum>Qt::TextFormat::PlainText</enum>
-                                                </property>
-                                                <property name="styleSheet">
-                                                    <string>color: #d96b6b;</string>
-                                                </property>
-                                                <property name="wordWrap">
-                                                    <bool>true</bool>
-                                                </property>
-                                            </widget>
-                                        </item>
-                                        <!-- PASSWORD CHANGE INFORMATION -->
-                                        <item>
-                                            <widget class="QLabel" name="backupWarningLabel">
-                                                <property name="text">
-                                                    <string>Older backups will still require their original master password.</string>
-                                                </property>
-                                                <property name="wordWrap">
-                                                    <bool>true</bool>
-                                                </property>
-                                            </widget>
-                                        </item>
-                                        <!-- PASSWORD CHANGE ACTIONS -->
-                                        <item>
-                                            <layout class="QHBoxLayout" name="passwordActionsLayout">
-                                                <item>
-                                                    <spacer name="passwordActionsSpacer">
-                                                        <property name="orientation">
-                                                            <enum>Qt::Orientation::Horizontal</enum>
-                                                        </property>
-                                                    </spacer>
-                                                </item>
-                                                <item>
-                                                    <widget class="QPushButton" name="cancelButton">
-                                                        <property name="text">
-                                                            <string>Cancel</string>
-                                                        </property>
-                                                    </widget>
-                                                </item>
-                                                <item>
-                                                    <widget class="QPushButton" name="submitPasswordButton">
-                                                        <property name="text">
-                                                            <string>Change password</string>
-                                                        </property>
-                                                    </widget>
-                                                </item>
-                                            </layout>
-                                        </item>
-                                    </layout>
-                                </widget>
+                                <layout class="QVBoxLayout" name="changePasswordLayout">
+                                    <item>
+                                        <widget class="QLabel" name="currentPasswordLabel">
+                                            <property name="text">
+                                                <string>Current master password</string>
+                                            </property>
+                                            <property name="buddy">
+                                                <cstring>currentPasswordEdit</cstring>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item>
+                                        <widget class="ui::SecretEdit" name="currentPasswordEdit">
+                                            <property name="echoMode">
+                                                <enum>QLineEdit::EchoMode::Password</enum>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item>
+                                        <widget class="QLabel" name="newPasswordLabel">
+                                            <property name="text">
+                                                <string>New master password</string>
+                                            </property>
+                                            <property name="buddy">
+                                                <cstring>newPasswordEdit</cstring>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item>
+                                        <widget class="ui::SecretEdit" name="newPasswordEdit">
+                                            <property name="echoMode">
+                                                <enum>QLineEdit::EchoMode::Password</enum>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item>
+                                        <widget class="QLabel" name="confirmationLabel">
+                                            <property name="text">
+                                                <string>Confirm new master password</string>
+                                            </property>
+                                            <property name="buddy">
+                                                <cstring>confirmationEdit</cstring>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item>
+                                        <widget class="ui::SecretEdit" name="confirmationEdit">
+                                            <property name="echoMode">
+                                                <enum>QLineEdit::EchoMode::Password</enum>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <!-- PASSWORD ERROR -->
+                                    <item>
+                                        <widget class="QLabel" name="passwordErrorLabel">
+                                            <property name="visible">
+                                                <bool>false</bool>
+                                            </property>
+                                            <property name="textFormat">
+                                                <enum>Qt::TextFormat::PlainText</enum>
+                                            </property>
+                                            <property name="styleSheet">
+                                                <string>color: #d96b6b;</string>
+                                            </property>
+                                            <property name="wordWrap">
+                                                <bool>true</bool>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <!-- PASSWORD CHANGE INFORMATION -->
+                                    <item>
+                                        <widget class="QLabel" name="backupWarningLabel">
+                                            <property name="text">
+                                                <string>Older backups will still require their original master password.</string>
+                                            </property>
+                                            <property name="wordWrap">
+                                                <bool>true</bool>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <!-- PASSWORD CHANGE ACTIONS -->
+                                    <item>
+                                        <layout class="QHBoxLayout" name="passwordActionsLayout">
+                                            <item>
+                                                <spacer name="passwordActionsSpacer">
+                                                    <property name="orientation">
+                                                        <enum>Qt::Orientation::Horizontal</enum>
+                                                    </property>
+                                                </spacer>
+                                            </item>
+                                            <item>
+                                                <widget class="QPushButton" name="cancelButton">
+                                                    <property name="text">
+                                                        <string>Cancel</string>
+                                                    </property>
+                                                </widget>
+                                            </item>
+                                            <item>
+                                                <widget class="QPushButton" name="submitPasswordButton">
+                                                    <property name="text">
+                                                        <string>Change password</string>
+                                                    </property>
+                                                </widget>
+                                            </item>
+                                        </layout>
+                                    </item>
+                                </layout>
                             </widget>
                         </item>
                     </layout>
@@ -194,6 +206,12 @@
             <!-- VAULT INFORMATION -->
             <item>
                 <widget class="QGroupBox" name="vaultInformationGroup">
+                    <property name="sizePolicy">
+                        <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+                            <horstretch>0</horstretch>
+                            <verstretch>0</verstretch>
+                        </sizepolicy>
+                    </property>
                     <property name="title">
                         <string>Vault information</string>
                     </property>
