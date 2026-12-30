@@ -34,6 +34,11 @@ public:
     explicit MainWindow(core::AccountService& service, QWidget* parent = nullptr);
     ~MainWindow() override;
 
+    /**
+     * @brief Updates the displayed information about the vault.
+     */
+    void set_vault_information(const QString& path, const QString& cipher_version, qint64 file_size_bytes);
+
 signals:
     void lock_requested();
     void change_master_password_requested();

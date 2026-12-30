@@ -1,4 +1,3 @@
-
 #include "ApplicationController.h"
 #include "VaultSession.h"
 
@@ -8,17 +7,21 @@
 #include <QDialogButtonBox>
 #include <QEvent>
 #include <QFile>
+#include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
+#include <QLocale>
 #include <QMainWindow>
 #include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
 #include <QtTest>
 
 #include <functional>
@@ -32,6 +35,7 @@ constexpr int MODAL_TIMEOUT = 5000;
 
 const QString MASTER_PASSWORD = QStringLiteral("test-master-password");
 const QString INCORRECT_PASSWORD = QStringLiteral("incorrect-password");
+const QString NEW_MASTER_PASSWORD = QStringLiteral("new-master-password");
 
 // DATABASE HELPERS
 QStringList database_connections() {
@@ -244,6 +248,10 @@ private slots:
     // VAULT LOCKING
     void lock_vault_test_data();
     void lock_vault_test();
+
+    // MASTER PASSWORD CHANGES
+    void change_master_password_test_data();
+    void change_master_password_test();
 };
 
 // TEST INITIALISATION
@@ -319,7 +327,53 @@ void ApplicationControllerTest::startup_test() {
 
         } else {
             // Successful startup must establish one vault connection.
-            QCOMPARE(database_connections().size(), original_connections.size() + 1);
+            const auto connections = database_connections();
+
+            QCOMPARE(connections.size(), original_connections.size() + 1);
+
+            // Vault information must be supplied to the authenticated window.
+            auto* window = find_main_window();
+
+            QVERIFY(window);
+
+            auto* encryption_status = window->findChild<QLabel*>("encryptionStatusLabel");
+
+            auto* cipher_version = window->findChild<QLabel*>("cipherVersionLabel");
+
+            auto* vault_path = window->findChild<QLabel*>("vaultPathLabel");
+
+            auto* file_size = window->findChild<QLabel*>("fileSizeLabel");
+
+            QVERIFY(encryption_status);
+            QVERIFY(cipher_version);
+            QVERIFY(vault_path);
+            QVERIFY(file_size);
+
+            const QFileInfo file_info(path);
+
+            QCOMPARE(encryption_status->text(), QString{"Encrypted"});
+            QCOMPARE(vault_path->text(), file_info.absoluteFilePath());
+
+            QCOMPARE(file_size->text(), QLocale().formattedDataSize(file_info.size()));
+
+            // Identify the connection owned by the authenticated vault.
+            auto vault_connections = connections;
+
+            for (const auto& connection : original_connections) {
+                QVERIFY(vault_connections.removeOne(connection));
+            }
+
+            QCOMPARE(vault_connections.size(), 1);
+
+            // Verify the reported SQLCipher version.
+            auto db = QSqlDatabase::database(vault_connections.front());
+
+            QSqlQuery query(db);
+
+            QVERIFY(query.exec("PRAGMA cipher_version"));
+            QVERIFY(query.next());
+
+            QCOMPARE(cipher_version->text(), query.value(0).toString());
         }
     }
 
@@ -522,6 +576,209 @@ void ApplicationControllerTest::lock_vault_test() {
 
     // No authenticated windows may remain after destruction.
     QVERIFY(!find_main_window());
+}
+
+// MASTER PASSWORD CHANGES
+void ApplicationControllerTest::change_master_password_test_data() {
+    QTest::addColumn<bool>("incorrect_password_first");
+    QTest::addColumn<bool>("cancel_reauthentication");
+
+    QTest::newRow("change password") << false << false;
+
+    QTest::newRow("incorrect current password then retry") << true << false;
+
+    QTest::newRow("change password then cancel reauthentication") << false << true;
+}
+
+void ApplicationControllerTest::change_master_password_test() {
+    QFETCH(bool, incorrect_password_first);
+    QFETCH(bool, cancel_reauthentication);
+
+    // Create an isolated vault.
+    QTemporaryDir directory;
+
+    QVERIFY(directory.isValid());
+
+    const QString path = directory.filePath("vault.db");
+
+    {
+        data::VaultSession vault(path);
+
+        QVERIFY(vault.create(MASTER_PASSWORD).has_value());
+    }
+
+    const auto original_connections = database_connections();
+
+    {
+        app::ApplicationController controller(path);
+
+        bool started = false;
+
+        // Authenticate using the original master password.
+        const auto startup_result = run_authentication_action([&]() { started = controller.start(); },
+                                                              "UnlockVaultDialog", {{.password = MASTER_PASSWORD}});
+
+        QVERIFY2(startup_result.error.isEmpty(), qPrintable(startup_result.error));
+
+        QVERIFY(started);
+
+        QPointer<QMainWindow> original_window{find_main_window()};
+
+        QVERIFY(!original_window.isNull());
+
+        const auto unlocked_connections = database_connections();
+
+        QCOMPARE(unlocked_connections.size(), original_connections.size() + 1);
+
+        // Navigate to the Security page.
+        auto* security_button = original_window->findChild<QToolButton*>("securityButton");
+
+        QVERIFY(security_button);
+        QVERIFY(security_button->isEnabled());
+
+        security_button->click();
+
+        auto* page = original_window->findChild<QWidget*>("SecurityPage");
+
+        QVERIFY(page);
+        QVERIFY(page->isVisible());
+
+        // Locate the password change controls.
+        auto* change_button = page->findChild<QPushButton*>("changeMasterPasswordButton");
+
+        auto* submit_button = page->findChild<QPushButton*>("submitPasswordButton");
+
+        auto* current_password = page->findChild<QLineEdit*>("currentPasswordEdit");
+
+        auto* new_password = page->findChild<QLineEdit*>("newPasswordEdit");
+
+        auto* confirmation = page->findChild<QLineEdit*>("confirmationEdit");
+
+        auto* error_label = page->findChild<QLabel*>("passwordErrorLabel");
+
+        QVERIFY(change_button);
+        QVERIFY(submit_button);
+        QVERIFY(current_password);
+        QVERIFY(new_password);
+        QVERIFY(confirmation);
+        QVERIFY(error_label);
+
+        change_button->click();
+
+        QVERIFY(current_password->isVisible());
+
+        // Optionally test an incorrect current password.
+        if (incorrect_password_first) {
+            current_password->setText(INCORRECT_PASSWORD);
+            new_password->setText(NEW_MASTER_PASSWORD);
+            confirmation->setText(NEW_MASTER_PASSWORD);
+
+            // An incorrect password must not initiate reauthentication.
+            const auto rejected_result = run_authentication_action(
+                [&]() {
+                    submit_button->click();
+
+                    QCoreApplication::sendPostedEvents(&controller, QEvent::MetaCall);
+                },
+                "UnlockVaultDialog", {});
+
+            QVERIFY2(rejected_result.error.isEmpty(), qPrintable(rejected_result.error));
+
+            // The authenticated window must remain available.
+            QVERIFY(!original_window.isNull());
+
+            QCOMPARE(find_main_window(), original_window.data());
+
+            QCOMPARE(database_connections(), unlocked_connections);
+
+            // Display the authentication failure inline.
+            QVERIFY(error_label->isVisible());
+            QVERIFY(!error_label->text().isEmpty());
+
+            QVERIFY(current_password->isVisible());
+        }
+
+        // Supply the correct current password and replacement.
+        current_password->setText(MASTER_PASSWORD);
+        new_password->setText(NEW_MASTER_PASSWORD);
+        confirmation->setText(NEW_MASTER_PASSWORD);
+
+        QVERIFY(submit_button->isEnabled());
+
+        // Attempt the previous password before the replacement.
+        const QList<AuthenticationAttempt> attempts{
+            {.password = MASTER_PASSWORD}, {.password = NEW_MASTER_PASSWORD, .cancel = cancel_reauthentication}};
+
+        // Verify the application is fully locked during authentication.
+        const auto inspect_locked_state = [&](QDialog& dialog, qsizetype attempt_index) -> QString {
+            if (!original_window.isNull()) {
+                return "Original main window was not destroyed.";
+            }
+
+            if (find_main_window()) {
+                return "Authenticated window remained visible.";
+            }
+
+            if (database_connections() != original_connections) {
+                return "Vault database connection remained open.";
+            }
+
+            if (attempt_index > 0) {
+                auto* unlock_error = dialog.findChild<QLabel*>("unlockErrorLabel");
+
+                if (!unlock_error || !unlock_error->isVisible() || unlock_error->text().isEmpty()) {
+
+                    return "Previous password was not rejected.";
+                }
+            }
+
+            return {};
+        };
+
+        // Change the master password and require reauthentication.
+        const auto change_result = run_authentication_action(
+            [&]() {
+                submit_button->click();
+
+                QCoreApplication::sendPostedEvents(&controller, QEvent::MetaCall);
+            },
+            "UnlockVaultDialog", attempts, inspect_locked_state);
+
+        QVERIFY2(change_result.error.isEmpty(), qPrintable(change_result.error));
+
+        QCOMPARE(change_result.dialogs_handled, attempts.size());
+
+        // Successful rekeying must invalidate the original session.
+        QVERIFY(original_window.isNull());
+
+        if (cancel_reauthentication) {
+            QVERIFY(!find_main_window());
+
+            QCOMPARE(database_connections(), original_connections);
+
+        } else {
+            QVERIFY(find_main_window());
+
+            QCOMPARE(database_connections().size(), original_connections.size() + 1);
+        }
+    }
+
+    // Controller destruction must release all connections.
+    QCOMPARE(database_connections(), original_connections);
+
+    QVERIFY(!find_main_window());
+    QVERIFY(QFile::exists(path));
+
+    // Independently verify the persisted encryption state.
+    data::VaultSession vault(path);
+
+    const auto old_password_result = vault.unlock(MASTER_PASSWORD);
+
+    QVERIFY(!old_password_result);
+
+    QCOMPARE(old_password_result.error(), data::UnlockVaultError::DecryptionFailed);
+
+    QVERIFY(vault.unlock(NEW_MASTER_PASSWORD).has_value());
 }
 
 QTEST_MAIN(ApplicationControllerTest)

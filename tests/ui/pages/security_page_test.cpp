@@ -1,4 +1,3 @@
-
 #include "SecretEdit.h"
 #include "SecurityPage.h"
 
