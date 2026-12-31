@@ -3,6 +3,7 @@
 #include "AccountsPage.h"
 #include "ExportPage.h"
 #include "ImportPage.h"
+#include "SecurityPage.h"
 #include "ui_MainWindow.h"
 
 #include <QAction>
@@ -26,45 +27,26 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
     accounts_page_ = new AccountsPage(service, ui_->applicationStack);
     import_page_ = new ImportPage(service, ui_->applicationStack);
     export_page_ = new ExportPage(service, ui_->applicationStack);
+    security_page_ = new SecurityPage(ui_->applicationStack);
 
     ui_->applicationStack->addWidget(accounts_page_);
     ui_->applicationStack->addWidget(import_page_);
     ui_->applicationStack->addWidget(export_page_);
+    ui_->applicationStack->addWidget(security_page_);
 
     // APPLICATION NAVIGATION
-    connect(ui_->accountsButton, &QToolButton::clicked, this,
-            [this]() { ui_->applicationStack->setCurrentWidget(accounts_page_); });
+    ui_->securityButton->setEnabled(true);
 
-    connect(ui_->importButton, &QToolButton::clicked, this, [this]() {
-        // Prevent navigation during an active editing session.
-        if (accounts_page_->is_editing()) {
-            ui_->accountsButton->setChecked(true);
-
-            QMessageBox::information(this, "Account editing in progress",
-                                     "Save or cancel your account changes before switching pages.");
-
-            return;
-        }
-
-        ui_->applicationStack->setCurrentWidget(import_page_);
-    });
-
-    connect(ui_->exportButton, &QToolButton::clicked, this, [this]() {
-        // Prevent navigation during an active editing session.
-        if (accounts_page_->is_editing()) {
-            ui_->accountsButton->setChecked(true);
-
-            QMessageBox::information(this, "Account editing in progress",
-                                     "Save or cancel your account changes before switching pages.");
-
-            return;
-        }
-
-        ui_->applicationStack->setCurrentWidget(export_page_);
-    });
+    connect(ui_->accountsButton, &QToolButton::clicked, this, [this] { switch_page(accounts_page_); });
+    connect(ui_->securityButton, &QToolButton::clicked, this, [this] { switch_page(security_page_); });
+    connect(ui_->importButton, &QToolButton::clicked, this, [this] { switch_page(import_page_); });
+    connect(ui_->exportButton, &QToolButton::clicked, this, [this] { switch_page(export_page_); });
 
     // PAGE SYNCHRONISATION
     connect(import_page_, &ImportPage::import_completed, accounts_page_, &AccountsPage::refresh_accounts);
+
+    connect(security_page_, &SecurityPage::change_master_password_requested, this,
+            &MainWindow::change_master_password_requested);
 
     // APPLICATION ACTIONS
     // Register the exit action independently of a menu bar.
@@ -85,6 +67,23 @@ MainWindow::MainWindow(core::AccountService& service, QWidget* parent) :
 
     ui_->statusbar->showMessage("Local encrypted vault");
 }
+
+// VAULT INFORMATION
+void MainWindow::set_vault_information(const QString& path, const QString& cipher_version, qint64 file_size_bytes) {
+
+    security_page_->set_vault_information(path, cipher_version, file_size_bytes);
+}
+
+// MASTER PASSWORD CHANGES
+bool MainWindow::is_changing_master_password() const { return security_page_->is_editing(); }
+
+QString MainWindow::current_master_password() const { return security_page_->current_password(); }
+
+QString MainWindow::new_master_password() const { return security_page_->new_password(); }
+
+void MainWindow::show_password_change_error(const QString& message) { security_page_->show_error(message); }
+
+void MainWindow::reset_password_change() { security_page_->reset(); }
 
 MainWindow::~MainWindow() = default;
 
@@ -111,6 +110,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         }
     }
 
+    // Clear sensitive input before closing the application.
+    security_page_->reset();
+
     QMainWindow::closeEvent(event);
 }
 
@@ -127,11 +129,34 @@ void MainWindow::request_lock() {
         }
     }
 
+    // Clear sensitive input before locking the vault.
+    security_page_->reset();
+
     // Prevent repeated lock requests during the transition.
     ui_->lockVaultButton->setEnabled(false);
 
     // Request the application controller to lock the vault.
     emit lock_requested();
+}
+
+// APPLICATION NAVIGATION
+void MainWindow::switch_page(QWidget* page) {
+    // Prevent navigation away from an active account editing session.
+    if (page != accounts_page_ && accounts_page_->is_editing()) {
+        ui_->accountsButton->setChecked(true);
+
+        QMessageBox::information(this, "Account editing in progress",
+                                 "Save or cancel your account changes before switching pages.");
+
+        return;
+    }
+
+    // Clear sensitive input when navigating away from Security.
+    if (page != security_page_) {
+        security_page_->reset();
+    }
+
+    ui_->applicationStack->setCurrentWidget(page);
 }
 
 } // namespace ui

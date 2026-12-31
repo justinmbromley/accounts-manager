@@ -94,6 +94,18 @@ private:
     bool unlock_vault();
 
     /**
+     * @brief Coordinates a master password change.
+     *
+     * Retrieves and validates the supplied passwords through
+     * the vault session and reports any errors to the main window.
+     *
+     * Requires reauthentication after a successful password change.
+     * Terminates the authenticated session if the resulting
+     * encryption state cannot be verified.
+     */
+    void change_master_password();
+
+    /**
      * @brief Ends the current unlocked vault session.
      *
      * Destroys the main window, account service and repository
@@ -125,6 +137,8 @@ private:
     void close_main_window();
 
     // APPLICATION STATE
+    /// Prevents overlapping vault lifecycle transitions.
+    bool password_change_transition_pending_ = false;
 
     /// Manages the encrypted vault and its database connection.
     data::VaultSession vault_;

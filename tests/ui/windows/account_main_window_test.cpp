@@ -12,6 +12,7 @@
 #include "InMemoryAccountRepository.h"
 #include "MainWindow.h"
 #include "SecretEdit.h"
+#include "SecurityPage.h"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -24,6 +25,7 @@
 #include <QMessageBox>
 #include <QModelIndex>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QStackedWidget>
 #include <QStringList>
 #include <QTimer>
@@ -274,7 +276,25 @@ private slots:
     void lock_while_editing_test_data();
     void lock_while_editing_test();
 
+    // Security page navigation.
+    void security_navigation_test();
+    void security_navigation_while_editing_test();
+
+    void leaving_security_clears_passwords_test_data();
+    void leaving_security_clears_passwords_test();
+
+    void security_password_change_signal_test();
+    void lock_from_security_test();
+
 private:
+    // Security page helpers.
+    QToolButton* find_navigation_button(const QString& text) const;
+    ui::SecurityPage* security_page() const;
+
+    void populate_security_passwords();
+    void verify_security_passwords_cleared();
+
+    // Existing helpers.
     QModelIndex find_account_index(const QString& value, int role = ui::AccountListModel::NameRole) const;
     std::optional<core::AccountId> select_account(const QString& value, int role = ui::AccountListModel::NameRole);
     std::optional<core::AccountId> select_gmail();
@@ -287,26 +307,33 @@ private:
     bool is_editing() const;
     bool is_viewing() const;
 
+    // Owned dependencies.
     std::unique_ptr<FailingAccountRepository> repository_;
     std::unique_ptr<core::AccountService> service_;
     std::unique_ptr<ui::MainWindow> window_;
 
-    QListView* account_list_view_ = nullptr;
+    // Widget observers.
+    QStackedWidget* account_details_stack_ = nullptr;
+
+    QWidget* view_page_ = nullptr;
+    QWidget* edit_page_ = nullptr;
+
     QLabel* account_name_label_ = nullptr;
+    QListView* account_list_view_ = nullptr;
+
     QPushButton* add_account_button_ = nullptr;
     QPushButton* edit_account_button_ = nullptr;
     QPushButton* delete_account_button_ = nullptr;
-    QWidget* credentials_container_ = nullptr;
-    ui::AccountListModel* account_list_model_ = nullptr;
     QPushButton* toggle_secrets_button_ = nullptr;
-    ui::AccountEditor* account_editor_ = nullptr;
     QPushButton* save_account_button_ = nullptr;
     QPushButton* cancel_edit_button_ = nullptr;
-    QWidget* account_list_panel_ = nullptr;
-    QStackedWidget* account_details_stack_ = nullptr;
-    QWidget* edit_page_ = nullptr;
-    QWidget* view_page_ = nullptr;
     QPushButton* lock_vault_button_ = nullptr;
+
+    QWidget* credentials_container_ = nullptr;
+    QWidget* account_list_panel_ = nullptr;
+
+    ui::AccountEditor* account_editor_ = nullptr;
+    ui::AccountListModel* account_list_model_ = nullptr;
 };
 
 void AccountMainWindowTest::init() {
@@ -1249,6 +1276,298 @@ void AccountMainWindowTest::lock_while_editing_test() {
         QVERIFY(is_editing());
 
         QCOMPARE(account_editor_->account_name(), QString{"Unsaved Gmail"});
+    }
+}
+
+// SECURITY TEST HELPERS
+QToolButton* AccountMainWindowTest::find_navigation_button(const QString& text) const {
+
+    for (auto* button : window_->findChildren<QToolButton*>()) {
+        if (button->text() == text) {
+            return button;
+        }
+    }
+
+    return nullptr;
+}
+
+ui::SecurityPage* AccountMainWindowTest::security_page() const { return window_->findChild<ui::SecurityPage*>(); }
+
+void AccountMainWindowTest::populate_security_passwords() {
+    auto* page = security_page();
+
+    QVERIFY(page);
+
+    auto* change_button = page->findChild<QPushButton*>("changeMasterPasswordButton");
+
+    auto* current = page->findChild<ui::SecretEdit*>("currentPasswordEdit");
+
+    auto* replacement = page->findChild<ui::SecretEdit*>("newPasswordEdit");
+
+    auto* confirmation = page->findChild<ui::SecretEdit*>("confirmationEdit");
+
+    QVERIFY(change_button);
+    QVERIFY(current);
+    QVERIFY(replacement);
+    QVERIFY(confirmation);
+
+    change_button->click();
+
+    QVERIFY(page->is_editing());
+
+    current->setText("current-master-password");
+    replacement->setText("new-master-password");
+    confirmation->setText("new-master-password");
+
+    // Simulate revealed passwords.
+    current->set_revealed(true);
+    replacement->set_revealed(true);
+    confirmation->set_revealed(true);
+
+    QVERIFY(current->is_revealed());
+    QVERIFY(replacement->is_revealed());
+    QVERIFY(confirmation->is_revealed());
+}
+
+void AccountMainWindowTest::verify_security_passwords_cleared() {
+    auto* page = security_page();
+
+    QVERIFY(page);
+    QVERIFY(!page->is_editing());
+
+    for (const auto* name : {"currentPasswordEdit", "newPasswordEdit", "confirmationEdit"}) {
+
+        auto* edit = page->findChild<ui::SecretEdit*>(name);
+
+        QVERIFY(edit);
+        QVERIFY(edit->text().isEmpty());
+
+        QCOMPARE(edit->echoMode(), QLineEdit::Password);
+        QVERIFY(!edit->is_revealed());
+    }
+
+    auto* error_label = page->findChild<QLabel*>("passwordErrorLabel");
+
+    QVERIFY(error_label);
+    QVERIFY(error_label->text().isEmpty());
+    QVERIFY(error_label->isHidden());
+}
+
+// SECURITY PAGE NAVIGATION
+void AccountMainWindowTest::security_navigation_test() {
+    window_->show();
+
+    auto* stack = window_->findChild<QStackedWidget*>("applicationStack");
+
+    auto* accounts_button = find_navigation_button("Accounts");
+
+    auto* security_button = find_navigation_button("Security");
+
+    auto* page = security_page();
+
+    QVERIFY(stack);
+    QVERIFY(accounts_button);
+    QVERIFY(security_button);
+    QVERIFY(page);
+
+    // Accounts must remain the initial application page.
+    auto* initial_page = stack->currentWidget();
+
+    QVERIFY(initial_page != page);
+    QVERIFY(accounts_button->isChecked());
+
+    // Security navigation must be available.
+    QVERIFY(security_button->isEnabled());
+
+    security_button->click();
+
+    QCOMPARE(stack->currentWidget(), page);
+
+    QVERIFY(security_button->isChecked());
+    QVERIFY(!accounts_button->isChecked());
+
+    // The password form must initially be closed.
+    QVERIFY(!page->is_editing());
+
+    // Verify navigation back to Accounts.
+    accounts_button->click();
+
+    QCOMPARE(stack->currentWidget(), initial_page);
+
+    QVERIFY(accounts_button->isChecked());
+    QVERIFY(!security_button->isChecked());
+}
+
+void AccountMainWindowTest::security_navigation_while_editing_test() {
+    window_->show();
+
+    auto* stack = window_->findChild<QStackedWidget*>("applicationStack");
+
+    auto* accounts_button = find_navigation_button("Accounts");
+
+    auto* security_button = find_navigation_button("Security");
+
+    QVERIFY(stack);
+    QVERIFY(accounts_button);
+    QVERIFY(security_button);
+    QVERIFY(security_button->isEnabled());
+
+    auto* accounts_page = stack->currentWidget();
+
+    QVERIFY(select_gmail().has_value());
+
+    edit_account_button_->click();
+
+    QVERIFY(is_editing());
+
+    account_name_edit()->setText("Unsaved Gmail");
+
+    const auto result = run_modal_action([&]() { security_button->click(); });
+
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+
+    // Navigation must be rejected.
+    QCOMPARE(stack->currentWidget(), accounts_page);
+
+    QVERIFY(accounts_button->isChecked());
+    QVERIFY(!security_button->isChecked());
+
+    // Unsaved changes must be preserved.
+    QVERIFY(is_editing());
+
+    QCOMPARE(account_name_edit()->text(), QString{"Unsaved Gmail"});
+}
+
+void AccountMainWindowTest::leaving_security_clears_passwords_test_data() {
+    QTest::addColumn<QString>("destination");
+
+    QTest::newRow("accounts") << QString{"Accounts"};
+    QTest::newRow("import") << QString{"Import"};
+    QTest::newRow("export") << QString{"Export"};
+}
+
+void AccountMainWindowTest::leaving_security_clears_passwords_test() {
+    QFETCH(QString, destination);
+
+    window_->show();
+
+    auto* stack = window_->findChild<QStackedWidget*>("applicationStack");
+
+    auto* page = security_page();
+
+    auto* destination_button = find_navigation_button(destination);
+
+    QVERIFY(stack);
+    QVERIFY(page);
+    QVERIFY(destination_button);
+    QVERIFY(destination_button->isEnabled());
+
+    // Establish the Security page independently of its navigation.
+    stack->setCurrentWidget(page);
+
+    populate_security_passwords();
+    if (QTest::currentTestFailed()) {
+        return;
+    }
+
+    page->show_error("Example password error.");
+
+    // Leave the Security page.
+    destination_button->click();
+
+    QVERIFY(stack->currentWidget() != page);
+
+    QVERIFY(destination_button->isChecked());
+
+    // Sensitive inputs must not remain in the hidden page.
+    verify_security_passwords_cleared();
+    if (QTest::currentTestFailed()) {
+        return;
+    }
+
+    // Returning must not restore the previous password inputs.
+    stack->setCurrentWidget(page);
+
+    verify_security_passwords_cleared();
+    if (QTest::currentTestFailed()) {
+        return;
+    }
+}
+
+void AccountMainWindowTest::security_password_change_signal_test() {
+    window_->show();
+
+    auto* stack = window_->findChild<QStackedWidget*>("applicationStack");
+
+    auto* page = security_page();
+
+    QVERIFY(stack);
+    QVERIFY(page);
+
+    stack->setCurrentWidget(page);
+
+    populate_security_passwords();
+    if (QTest::currentTestFailed()) {
+        return;
+    }
+
+    auto* submit_button = page->findChild<QPushButton*>("submitPasswordButton");
+
+    QVERIFY(submit_button);
+
+    QSignalSpy page_spy(page, &ui::SecurityPage::change_master_password_requested);
+
+    QSignalSpy window_spy(window_.get(), &ui::MainWindow::change_master_password_requested);
+
+    QVERIFY(page_spy.isValid());
+    QVERIFY(window_spy.isValid());
+
+    submit_button->click();
+
+    // The request originates from SecurityPage.
+    QCOMPARE(page_spy.count(), 1);
+
+    // MainWindow must forward the request.
+    QCOMPARE(window_spy.count(), 1);
+}
+
+void AccountMainWindowTest::lock_from_security_test() {
+    window_->show();
+
+    auto* stack = window_->findChild<QStackedWidget*>("applicationStack");
+
+    auto* page = security_page();
+
+    QVERIFY(stack);
+    QVERIFY(page);
+
+    stack->setCurrentWidget(page);
+
+    populate_security_passwords();
+    if (QTest::currentTestFailed()) {
+        return;
+    }
+
+    page->show_error("Example password error.");
+
+    QSignalSpy lock_spy(window_.get(), &ui::MainWindow::lock_requested);
+
+    QVERIFY(lock_spy.isValid());
+
+    const auto result = run_modal_action([&]() { lock_vault_button_->click(); });
+
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+
+    // Locking should not require a password form confirmation.
+    QVERIFY(result.message_icons.isEmpty());
+
+    QCOMPARE(lock_spy.count(), 1);
+
+    QVERIFY(!lock_vault_button_->isEnabled());
+
+    verify_security_passwords_cleared();
+    if (QTest::currentTestFailed()) {
+        return;
     }
 }
 
