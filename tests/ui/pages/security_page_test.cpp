@@ -1,11 +1,11 @@
 #include "SecretEdit.h"
 #include "SecurityPage.h"
 
+#include <QGroupBox>
 #include <QLabel>
 #include <QLocale>
 #include <QPushButton>
 #include <QSignalSpy>
-#include <QStackedWidget>
 #include <QTest>
 
 #include <memory>
@@ -36,6 +36,7 @@ private slots:
     void cancel_clears_passwords_test();
     void reset_test();
     void reset_restores_password_visibility_test();
+    void password_change_layout_test();
 
     // Password access.
     void password_accessors_test();
@@ -58,8 +59,6 @@ private:
     void populate_password_fields(const QString& current, const QString& replacement, const QString& confirmation);
 
     std::unique_ptr<ui::SecurityPage> page_;
-
-    QStackedWidget* password_stack_ = nullptr;
 
     QWidget* overview_page_ = nullptr;
     QWidget* change_password_page_ = nullptr;
@@ -110,7 +109,6 @@ void SecurityPageTest::init() {
 
     file_size_label_ = page_->findChild<QLabel*>("fileSizeLabel");
 
-    QVERIFY(password_stack_);
     QVERIFY(overview_page_);
     QVERIFY(change_password_page_);
 
@@ -134,11 +132,7 @@ void SecurityPageTest::init() {
 
 void SecurityPageTest::cleanup() { page_.reset(); }
 
-// TEST HELPERS
-void SecurityPageTest::enter_password_change_page() {
-    // Establish the editing state independently of navigation.
-    password_stack_->setCurrentWidget(change_password_page_);
-}
+void SecurityPageTest::enter_password_change_page() { change_password_button_->click(); }
 
 void SecurityPageTest::populate_password_fields(const QString& current, const QString& replacement,
                                                 const QString& confirmation) {
@@ -152,10 +146,10 @@ void SecurityPageTest::populate_password_fields(const QString& current, const QS
 void SecurityPageTest::initial_state_test() {
     QVERIFY(!page_->is_editing());
 
-    QCOMPARE(password_stack_->currentWidget(), overview_page_);
+    QVERIFY(overview_page_->isVisible());
+    QVERIFY(!change_password_page_->isVisible());
 
     QVERIFY(change_password_button_->isVisible());
-    QVERIFY(!change_password_page_->isVisible());
 
     QVERIFY(current_password_edit_->text().isEmpty());
     QVERIFY(new_password_edit_->text().isEmpty());
@@ -180,13 +174,12 @@ void SecurityPageTest::begin_password_change_test() {
 
     QVERIFY(page_->is_editing());
 
-    QCOMPARE(password_stack_->currentWidget(), change_password_page_);
+    QVERIFY(change_password_page_->isVisible());
+    QVERIFY(!overview_page_->isVisible());
 
     QVERIFY(current_password_edit_->isVisible());
     QVERIFY(new_password_edit_->isVisible());
     QVERIFY(confirmation_edit_->isVisible());
-
-    QVERIFY(!overview_page_->isVisible());
 }
 
 void SecurityPageTest::cancel_password_change_test() {
@@ -202,7 +195,8 @@ void SecurityPageTest::cancel_password_change_test() {
 
     QVERIFY(!page_->is_editing());
 
-    QCOMPARE(password_stack_->currentWidget(), overview_page_);
+    QVERIFY(overview_page_->isVisible());
+    QVERIFY(!change_password_page_->isVisible());
 
     QCOMPARE(spy.count(), 0);
 }
@@ -238,7 +232,8 @@ void SecurityPageTest::reset_test() {
 
     QVERIFY(!page_->is_editing());
 
-    QCOMPARE(password_stack_->currentWidget(), overview_page_);
+    QVERIFY(overview_page_->isVisible());
+    QVERIFY(!change_password_page_->isVisible());
 
     QVERIFY(current_password_edit_->text().isEmpty());
     QVERIFY(new_password_edit_->text().isEmpty());
@@ -266,6 +261,26 @@ void SecurityPageTest::reset_restores_password_visibility_test() {
     QCOMPARE(new_password_edit_->echoMode(), QLineEdit::Password);
 
     QCOMPARE(confirmation_edit_->echoMode(), QLineEdit::Password);
+}
+
+void SecurityPageTest::password_change_layout_test() {
+    auto* group = page_->findChild<QGroupBox*>("masterPasswordGroup");
+
+    QVERIFY(group);
+
+    QCoreApplication::processEvents();
+
+    const int overview_height = group->height();
+
+    // Entering the password change form must expand the group.
+    enter_password_change_page();
+
+    QTRY_VERIFY(group->height() > overview_height);
+
+    // Cancelling must restore the original compact layout.
+    cancel_button_->click();
+
+    QTRY_COMPARE(group->height(), overview_height);
 }
 
 // PASSWORD ACCESS
